@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { INITIAL_SAMPLE_LISTINGS } from "../data/sampleListings";
 import { atlasMaps } from "../services/atlasMapsClient";
+import { supabaseDataService } from "../services/supabaseDataService";
+import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
+import { useAuth } from "./AuthContext";
 
 const AppContext = createContext();
 
@@ -17,8 +20,11 @@ const DEFAULT_BOOKINGS = [];
 const DEFAULT_MESSAGES = {};
 
 export function AppProvider({ children }) {
-  // Auth state
-  const [user, setUser] = useState(() => {
+  // Supabase Auth context integration
+  const auth = useAuth();
+
+  // Local user state fallback (for offline or initial load)
+  const [localUser, setLocalUser] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.USER);
       return saved ? JSON.parse(saved) : null;
@@ -26,6 +32,22 @@ export function AppProvider({ children }) {
       return null;
     }
   });
+
+  // Effective unified user object (prioritizes active Supabase user + PostgreSQL profile)
+  const user = auth?.user
+    ? {
+        id: auth.profile?.id || auth.user.id,
+        name: auth.profile?.full_name || auth.user.user_metadata?.full_name || "PARKIT User",
+        email: auth.profile?.email || auth.user.email,
+        phone: auth.profile?.mobile_number || auth.user.user_metadata?.mobile_number || "",
+        role: auth.profile?.role || auth.user.user_metadata?.role || "driver",
+        createdAt: auth.profile?.created_at || auth.user.created_at
+      }
+    : localUser;
+
+  const setUser = (newUser) => {
+    setLocalUser(newUser);
+  };
 
   // Current view mode: 'landing' | 'purpose_select' | 'rent_it' | 'give_to_rent'
   const [activeMode, setActiveMode] = useState(() => {
@@ -88,15 +110,34 @@ export function AppProvider({ children }) {
     });
   };
 
-  // Sync with persistent SQLite database on mount
+  // Sync with persistent Supabase PostgreSQL (prioritized) or SQLite fallback on mount
   useEffect(() => {
     let isMounted = true;
     async function initDatabaseSync() {
       try {
-        const [dbListings, dbBookings] = await Promise.all([
-          atlasMaps.fetchListings(),
-          atlasMaps.fetchBookings()
-        ]);
+        let dbListings = null;
+        let dbBookings = null;
+
+        if (auth?.isSupabaseConfigured) {
+          try {
+            const [sbListings, sbBookings] = await Promise.all([
+              supabaseDataService.fetchListings(),
+              supabaseDataService.fetchBookings()
+            ]);
+            if (Array.isArray(sbListings) && sbListings.length > 0) dbListings = sbListings;
+            if (Array.isArray(sbBookings) && sbBookings.length > 0) dbBookings = sbBookings;
+          } catch (sbErr) {
+            console.warn("Supabase initial sync deferred:", sbErr);
+          }
+        }
+
+        if (!dbListings) {
+          dbListings = await atlasMaps.fetchListings();
+        }
+        if (!dbBookings) {
+          dbBookings = await atlasMaps.fetchBookings();
+        }
+
         if (isMounted) {
           if (Array.isArray(dbListings) && dbListings.length > 0) {
             setListings((prev) => {
@@ -116,7 +157,7 @@ export function AppProvider({ children }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [auth?.isSupabaseConfigured]);
 
   // Fetch persistent chat messages when a chat is opened for a listing
   useEffect(() => {
@@ -124,7 +165,16 @@ export function AppProvider({ children }) {
     let isMounted = true;
     async function loadChatMessages() {
       try {
-        const dbMsgs = await atlasMaps.fetchMessages(chatListing.id);
+        let dbMsgs = null;
+        if (auth?.isSupabaseConfigured) {
+          try {
+            dbMsgs = await supabaseDataService.fetchMessages(chatListing.id);
+          } catch {}
+        }
+        if (!dbMsgs || dbMsgs.length === 0) {
+          dbMsgs = await atlasMaps.fetchMessages(chatListing.id);
+        }
+
         if (isMounted && Array.isArray(dbMsgs) && dbMsgs.length > 0) {
           setMessages((prev) => ({
             ...prev,
@@ -139,7 +189,7 @@ export function AppProvider({ children }) {
     return () => {
       isMounted = false;
     };
-  }, [chatListing]);
+  }, [chatListing, auth?.isSupabaseConfigured]);
 
   // Sync to localStorage
   useEffect(() => {
@@ -162,9 +212,18 @@ export function AppProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(messages));
   }, [messages]);
 
-  // Mode Transition with liquid SVG wave
+  // Mode Transition with liquid SVG wave & Route Protection
   const changeMode = (newMode) => {
     if (newMode === activeMode) return;
+
+    // Route Protection: Prevent unauthorized access to Rent It or Give to Rent dashboards
+    if ((newMode === "rent_it" || newMode === "give_to_rent") && !user) {
+      setAuthRedirectMode(newMode);
+      setAuthInitialMode("signup");
+      setShowAuthModal(true);
+      return;
+    }
+
     setIsTransitioning(true);
     setTimeout(() => {
       setActiveMode(newMode);
@@ -174,8 +233,26 @@ export function AppProvider({ children }) {
     }, 900);
   };
 
-  // Auth actions
+  // Auth actions (Supabase Cloud Auth with Local Fallback)
   const signup = async (userData) => {
+    if (auth?.isSupabaseConfigured) {
+      const result = await auth.signUp({
+        fullName: userData.name,
+        email: userData.email,
+        mobileNumber: userData.phone,
+        password: userData.password,
+        confirmPassword: userData.confirmPassword,
+        role: userData.role || "driver"
+      });
+
+      if (!result.isEmailVerificationRequired) {
+        setShowAuthModal(false);
+        changeMode(authRedirectMode || "purpose_select");
+      }
+      return result;
+    }
+
+    // Local / Atlas cryptographic fallback
     const dbUser = await atlasMaps.signupUser(userData);
     if (!dbUser || !dbUser.id) {
       throw new Error("Registration failed. Please try again.");
@@ -186,20 +263,27 @@ export function AppProvider({ children }) {
       name: dbUser.name,
       email: dbUser.email,
       phone: dbUser.phone || "",
-      role: dbUser.role || "all",
+      role: dbUser.role || "driver",
       createdAt: dbUser.createdAt,
       lastLoginAt: dbUser.lastLoginAt
     };
 
-    setUser(sessionUser);
+    setLocalUser(sessionUser);
     setShowAuthModal(false);
     changeMode(authRedirectMode || "purpose_select");
-    return sessionUser;
+    return { user: sessionUser, message: "Account created successfully!" };
   };
 
   const login = async (userData) => {
     if (userData?.authMode === "signup") {
       return signup(userData);
+    }
+
+    if (auth?.isSupabaseConfigured) {
+      const result = await auth.signIn(userData.email, userData.password);
+      setShowAuthModal(false);
+      changeMode(authRedirectMode || "purpose_select");
+      return result;
     }
 
     const email = (userData?.email || "").trim().toLowerCase();
@@ -218,19 +302,22 @@ export function AppProvider({ children }) {
       name: dbUser.name,
       email: dbUser.email,
       phone: dbUser.phone || "",
-      role: dbUser.role || "all",
+      role: dbUser.role || "driver",
       createdAt: dbUser.createdAt,
       lastLoginAt: dbUser.lastLoginAt
     };
 
-    setUser(sessionUser);
+    setLocalUser(sessionUser);
     setShowAuthModal(false);
     changeMode(authRedirectMode || "purpose_select");
-    return sessionUser;
+    return { user: sessionUser };
   };
 
-  const logout = () => {
-    setUser(null);
+  const logout = async () => {
+    if (auth?.isSupabaseConfigured) {
+      await auth.signOut();
+    }
+    setLocalUser(null);
     try {
       localStorage.removeItem(STORAGE_KEYS.USER);
     } catch {}
@@ -240,9 +327,24 @@ export function AppProvider({ children }) {
   // Add Listing
   const addListing = async (newListingData) => {
     const listingId = "pkt-" + Date.now().toString(36);
+    const parsedLat = parseFloat(newListingData.latitude ?? newListingData.lat);
+    const parsedLng = parseFloat(newListingData.longitude ?? newListingData.lng);
+    const cleanLat = Number.isFinite(parsedLat) ? Number(parsedLat.toFixed(6)) : 19.0760;
+    const cleanLng = Number.isFinite(parsedLng) ? Number(parsedLng.toFixed(6)) : 72.8777;
+    const hexCell = newListingData.hexCell || getGlobalHexSpatialIndex(cleanLat, cleanLng);
+
     const localListing = {
       ...newListingData,
       id: listingId,
+      lat: cleanLat,
+      lng: cleanLng,
+      latitude: cleanLat,
+      longitude: cleanLng,
+      hexCell,
+      schedule: {
+        ...(newListingData.schedule || {}),
+        hexCell
+      },
       rating: 5.0,
       reviewCount: 1,
       isAvailable: true,
@@ -260,20 +362,45 @@ export function AppProvider({ children }) {
 
     setListings((prev) => [localListing, ...prev]);
 
+    // 1. Prioritize Supabase PostgreSQL if configured
+    if (auth?.isSupabaseConfigured) {
+      try {
+        const sbListing = await supabaseDataService.createListing(localListing, user);
+        if (sbListing) {
+          setListings((prev) =>
+            prev.map((item) => (item.id === listingId ? sbListing : item))
+          );
+          return sbListing;
+        }
+      } catch (err) {
+        console.warn("Supabase createListing error:", err);
+      }
+    }
+
+    // 2. Fallback to atlasMaps backend
     try {
+      const { latitude: _latDup, longitude: _lngDup, hexCell: _hc, ...backendSafeListing } = localListing;
       const createdInDb = await atlasMaps.createListing({
-        ...localListing,
+        ...backendSafeListing,
         hourlyPrice: Number(localListing.hourlyPrice || 50),
         dailyPrice: Number(localListing.dailyPrice || (localListing.hourlyPrice * 8)),
         monthlyPrice: Number(localListing.monthlyPrice || (localListing.hourlyPrice * 120)),
-        lat: Number(localListing.lat || 19.0760),
-        lng: Number(localListing.lng || 72.8777)
+        lat: cleanLat,
+        lng: cleanLng
       });
       if (createdInDb && createdInDb.id) {
+        const normalizedDb = {
+          ...createdInDb,
+          lat: Number.isFinite(parseFloat(createdInDb.lat)) ? parseFloat(createdInDb.lat) : cleanLat,
+          lng: Number.isFinite(parseFloat(createdInDb.lng)) ? parseFloat(createdInDb.lng) : cleanLng,
+          latitude: Number.isFinite(parseFloat(createdInDb.lat)) ? parseFloat(createdInDb.lat) : cleanLat,
+          longitude: Number.isFinite(parseFloat(createdInDb.lng)) ? parseFloat(createdInDb.lng) : cleanLng,
+          hexCell: createdInDb.schedule?.hexCell || hexCell
+        };
         setListings((prev) =>
-          prev.map((item) => (item.id === listingId ? createdInDb : item))
+          prev.map((item) => (item.id === listingId ? normalizedDb : item))
         );
-        return createdInDb;
+        return normalizedDb;
       }
     } catch (err) {
       console.warn("Backend createListing sync deferred:", err);
@@ -288,6 +415,15 @@ export function AppProvider({ children }) {
       prev.map((item) => (item.id === id ? { ...item, ...updatedFields } : item))
     );
 
+    if (auth?.isSupabaseConfigured) {
+      try {
+        await supabaseDataService.updateListing(id, updatedFields);
+        return;
+      } catch (err) {
+        console.warn("Supabase updateListing error:", err);
+      }
+    }
+
     try {
       await atlasMaps.updateListing(id, updatedFields);
     } catch (err) {
@@ -298,6 +434,16 @@ export function AppProvider({ children }) {
   // Delete Listing
   const deleteListing = async (id) => {
     setListings((prev) => prev.filter((item) => item.id !== id));
+
+    if (auth?.isSupabaseConfigured) {
+      try {
+        await supabaseDataService.deleteListing(id);
+        return;
+      } catch (err) {
+        console.warn("Supabase deleteListing error:", err);
+      }
+    }
+
     try {
       await atlasMaps.deleteListing(id);
     } catch (err) {
@@ -332,7 +478,46 @@ export function AppProvider({ children }) {
       );
     }
 
-    // 2. Persist to database (handles server-side 409 Conflict check)
+    // 2. Supabase Atomic Concurrency Locking
+    if (auth?.isSupabaseConfigured) {
+      try {
+        const sbBooking = await supabaseDataService.createBookingAtomic(bookingData);
+        if (sbBooking && sbBooking.id) {
+          const formatted = {
+            id: sbBooking.id,
+            userEmail: sbBooking.user_email,
+            userName: sbBooking.user_name,
+            listingId: sbBooking.listing_id,
+            listingTitle: sbBooking.listing_title,
+            category: sbBooking.category,
+            address: sbBooking.address,
+            date: sbBooking.date,
+            startTime: sbBooking.start_time,
+            endTime: sbBooking.end_time,
+            durationHours: Number(sbBooking.duration_hours),
+            hourlyRate: Number(sbBooking.hourly_rate),
+            rentalAmount: Number(sbBooking.rental_amount),
+            platformFee: Number(sbBooking.platform_fee),
+            totalAmount: Number(sbBooking.total_amount),
+            ownerEarnings: Number(sbBooking.owner_earnings),
+            status: sbBooking.status,
+            vehicleType: sbBooking.vehicle_type,
+            vehicleNumber: sbBooking.vehicle_number,
+            ownerName: sbBooking.owner_name,
+            ownerPhone: sbBooking.owner_phone,
+            pinCode: sbBooking.pin_code,
+            qrCode: sbBooking.qr_code,
+            bookingCreatedAt: sbBooking.created_at
+          };
+          setBookings((prev) => [formatted, ...prev]);
+          return formatted;
+        }
+      } catch (err) {
+        throw err;
+      }
+    }
+
+    // 3. Persist to backend database (handles server-side 409 Conflict check)
     try {
       const payload = {
         listingId: bookingData.listingId,
@@ -388,6 +573,15 @@ export function AppProvider({ children }) {
       prev.map((b) => (b.id === bookingId ? { ...b, status: "cancelled" } : b))
     );
 
+    if (auth?.isSupabaseConfigured) {
+      try {
+        await supabaseDataService.cancelBooking(bookingId);
+        return;
+      } catch (err) {
+        console.warn("Supabase cancelBooking error:", err);
+      }
+    }
+
     try {
       await atlasMaps.cancelBooking(bookingId);
     } catch (err) {
@@ -416,6 +610,22 @@ export function AppProvider({ children }) {
         [listingId]: [...existing, newMsg]
       };
     });
+
+    if (auth?.isSupabaseConfigured) {
+      try {
+        await supabaseDataService.sendChatMessage({
+          listingId,
+          sender: "customer",
+          senderName: user?.name || "Customer",
+          text,
+          timestamp: timeStr,
+          userId: user?.id
+        });
+        return;
+      } catch (err) {
+        console.warn("Supabase sendChatMessage error:", err);
+      }
+    }
 
     try {
       await atlasMaps.sendChatMessage(listingId, {

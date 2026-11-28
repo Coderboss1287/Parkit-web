@@ -337,6 +337,51 @@ export function latLngToHex(lat, lng, hexCells) {
 }
 
 /**
+ * Computes deterministic global axial hexagonal grid coordinates (q, r) and cellId
+ * for any float [lat, lng] across India (aligned with PARKIT 0.6 km hex lattice).
+ */
+export function getGlobalHexSpatialIndex(lat, lng, hexRadiusKm = 0.6) {
+  const numLat = Number(parseFloat(lat));
+  const numLng = Number(parseFloat(lng));
+  if (!Number.isFinite(numLat) || !Number.isFinite(numLng)) return null;
+
+  // India geographic origin (20.5937° N, 78.9629° E) keeps float offsets tight
+  const originLat = 20.5937;
+  const originLng = 78.9629;
+  const cosOrigin = Math.cos((originLat * Math.PI) / 180);
+
+  const yKm = (numLat - originLat) * 111.32;
+  const xKm = (numLng - originLng) * 111.32 * cosOrigin;
+
+  const qFrac = ((Math.sqrt(3) / 3) * xKm - (1 / 3) * yKm) / hexRadiusKm;
+  const rFrac = ((2 / 3) * yKm) / hexRadiusKm;
+  const sFrac = -qFrac - rFrac;
+
+  let q = Math.round(qFrac);
+  let r = Math.round(rFrac);
+  const s = Math.round(sFrac);
+
+  const qDiff = Math.abs(q - qFrac);
+  const rDiff = Math.abs(r - rFrac);
+  const sDiff = Math.abs(s - sFrac);
+
+  if (qDiff > rDiff && qDiff > sDiff) {
+    q = -r - s;
+  } else if (rDiff > sDiff) {
+    r = -q - s;
+  }
+
+  return {
+    cellId: `hex-in-${q}_${r}`,
+    q,
+    r,
+    radiusKm: hexRadiusKm,
+    lat: Number(numLat.toFixed(6)),
+    lng: Number(numLng.toFixed(6))
+  };
+}
+
+/**
  * Query OpenStreetMap Overpass API for amenity=parking within radiusMeters of [userLat, userLng]
  */
 export async function fetchOsmParkingSpots(userLat, userLng, radiusMeters = 2500) {

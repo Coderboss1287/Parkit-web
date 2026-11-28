@@ -1,32 +1,107 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import L from "leaflet";
 import {
   X,
-  PlusCircle,
   Building2,
   MapPin,
-  Clock,
-  Shield,
-  Zap,
-  Car,
   Sparkles,
-  IndianRupee,
   CheckCircle,
-  Calendar,
-  Layers
+  LocateFixed,
+  Search,
+  AlertTriangle,
+  Crosshair,
+  Loader2,
+  Navigation
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { PARKING_CATEGORIES, LOCALITIES_MUMBAI, VEHICLE_TYPES } from "../data/categories";
+import {
+  PARKING_CATEGORIES,
+  MAJOR_INDIAN_HUBS
+} from "../data/categories";
 import { calculateSuggestedPrice } from "../utils/pricingEngine";
-import atlasMaps from "../services/atlasMapsClient";
+import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
+import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
 
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/**
+ * Reusable suggestion dropdown shared by both City/Locality and Building/Gate Address inputs
+ */
+function GeocodeDropdown({
+  suggestions,
+  isLoading,
+  onSelect,
+  onClose,
+  emptyHint = "Type a city, street, landmark, or 6-digit PIN code"
+}) {
+  return (
+    <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-60 overflow-y-auto divide-y divide-slate-100">
+      <div className="px-3 py-1.5 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+        <span className="flex items-center gap-1.5">
+          {isLoading ? (
+            <>
+              <Loader2 className="w-3 h-3 animate-spin text-emerald-600" />
+              <span>Searching India via Photon & OSM...</span>
+            </>
+          ) : (
+            <span>India Location Suggestions</span>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-slate-400 hover:text-slate-700 font-bold"
+        >
+          Close
+        </button>
+      </div>
+
+      {!isLoading && suggestions.length === 0 ? (
+        <div className="px-3.5 py-2.5 text-[11px] text-slate-500">{emptyHint}</div>
+      ) : (
+        suggestions.map((item, idx) => (
+          <button
+            key={item.id || idx}
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onSelect(item)}
+            className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/90 flex items-start gap-2.5 transition cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-900 truncate">
+                  {item.title || item.name}
+                </span>
+                {item.source && (
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 flex-shrink-0">
+                    {item.source}
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-slate-500 block truncate">
+                {item.displayName || item.formattedAddress || item.locality}
+              </span>
+            </div>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
 
 export default function AddListingModal({ isOpen, onClose }) {
   const { addListing } = useApp();
 
   const [isAutoLocating, setIsAutoLocating] = useState(false);
   const [autoLocateStatus, setAutoLocateStatus] = useState("");
+  const [isLocatingStatusApprox, setIsLocatingStatusApprox] = useState(false);
+
+  // Live Autocomplete State (shared across City & Address fields)
+  const [activeAutocompleteField, setActiveAutocompleteField] = useState(null); // 'locality' | 'address' | null
+  const [autocompleteSuggestions, setAutocompleteSuggestions] = useState([]);
+  const [isSearchingAutocomplete, setIsSearchingAutocomplete] = useState(false);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -51,7 +126,19 @@ export default function AddListingModal({ isOpen, onClose }) {
     description: ""
   });
 
-  // Calculate AI Suggested Price dynamically
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markerRef = useRef(null);
+  const addressInputRef = useRef(null);
+  const localityWrapperRef = useRef(null);
+  const addressWrapperRef = useRef(null);
+  const debounceTimerRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const latestCoordsRef = useRef({ lat: formData.lat, lng: formData.lng });
+
+  latestCoordsRef.current = { lat: formData.lat, lng: formData.lng };
+
+  // Calculate AI Suggested Price dynamically based on category, locality, amenities
   const suggestedObj = calculateSuggestedPrice({
     category: formData.category,
     locality: formData.locality,
@@ -62,7 +149,7 @@ export default function AddListingModal({ isOpen, onClose }) {
     vehicleType: formData.vehicleTypes[0] || "four_wheeler"
   });
 
-  // Keep price initially in sync with AI suggestion if untouched
+  // Keep price synced with AI suggestion when parameters change
   useEffect(() => {
     setFormData((prev) => ({
       ...prev,
@@ -79,18 +166,383 @@ export default function AddListingModal({ isOpen, onClose }) {
     formData.hasEVCharging
   ]);
 
+  // Close dropdowns cleanly on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      const inLocality = localityWrapperRef.current?.contains(e.target);
+      const inAddress = addressWrapperRef.current?.contains(e.target);
+      if (!inLocality && !inAddress) {
+        setActiveAutocompleteField(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Cleanup pending debounce / fetch requests on modal close or unmount
+  useEffect(() => {
+    if (!isOpen) {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      setActiveAutocompleteField(null);
+    }
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [isOpen]);
+
+  // Helper: sync Leaflet marker & map viewport
+  const updatePinAndMap = (lat, lng, zoom = null) => {
+    const cleanLat = Number(parseFloat(lat).toFixed(6));
+    const cleanLng = Number(parseFloat(lng).toFixed(6));
+    if (!Number.isFinite(cleanLat) || !Number.isFinite(cleanLng)) return;
+
+    if (markerRef.current) {
+      markerRef.current.setLatLng([cleanLat, cleanLng]);
+    }
+    if (mapInstanceRef.current) {
+      const targetZoom = zoom ?? Math.max(mapInstanceRef.current.getZoom(), 15);
+      mapInstanceRef.current.setView([cleanLat, cleanLng], targetZoom, { animate: true });
+      mapInstanceRef.current.invalidateSize();
+    }
+  };
+
+  // Reverse geocode coordinates after pin drag or map click
+  const syncPinWithReverseGeocode = async (lat, lng, labelPrefix = "Exact Pin Updated") => {
+    const newLat = Number(parseFloat(lat).toFixed(6));
+    const newLng = Number(parseFloat(lng).toFixed(6));
+    if (!Number.isFinite(newLat) || !Number.isFinite(newLng)) return;
+
+    setFormData((prev) => ({ ...prev, lat: newLat, lng: newLng }));
+    setIsLocatingStatusApprox(false);
+    setAutoLocateStatus(`Updating exact street address for ${newLat.toFixed(4)}, ${newLng.toFixed(4)}...`);
+
+    try {
+      const geo = await atlasMaps.reverseGeocode(newLat, newLng);
+      if (geo) {
+        setFormData((prev) => ({
+          ...prev,
+          lat: newLat,
+          lng: newLng,
+          locality: geo.locality || prev.locality,
+          address: geo.formattedAddress || prev.address
+        }));
+      }
+      setAutoLocateStatus(`✓ ${labelPrefix}: ${newLat.toFixed(4)}, ${newLng.toFixed(4)} (via ATLAS Reverse Geocode)`);
+    } catch {
+      setAutoLocateStatus(`✓ ${labelPrefix}: ${newLat.toFixed(4)}, ${newLng.toFixed(4)}`);
+    }
+  };
+
+  // Initialize embedded 220px Leaflet Mini-Map when modal opens
+  useEffect(() => {
+    if (!isOpen) {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        markerRef.current = null;
+      }
+      return;
+    }
+
+    let resizeObserver = null;
+    const initTimer = setTimeout(() => {
+      if (!mapContainerRef.current) return;
+
+      if (!mapInstanceRef.current) {
+        const startLat = Number.isFinite(parseFloat(latestCoordsRef.current.lat))
+          ? parseFloat(latestCoordsRef.current.lat)
+          : 19.0657;
+        const startLng = Number.isFinite(parseFloat(latestCoordsRef.current.lng))
+          ? parseFloat(latestCoordsRef.current.lng)
+          : 72.8687;
+
+        const map = L.map(mapContainerRef.current, {
+          center: [startLat, startLng],
+          zoom: 15,
+          zoomControl: true,
+          attributionControl: false
+        });
+
+        // Atlas Voyager OpenStreetMap tile layer
+        L.tileLayer(ATLAS_MAP_STYLES.voyager.url, {
+          maxZoom: 19
+        }).addTo(map);
+
+        // Custom Draggable Pin Marker
+        const pinIcon = L.divIcon({
+          className: "custom-listing-pin",
+          html: `
+            <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: grab;">
+              <div style="background: linear-gradient(135deg, #059669, #10b981); color: white; width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.5); border: 2.5px solid white;">
+                <div style="transform: rotate(45deg); font-size: 13px; font-weight: 900; line-height: 1;">P</div>
+              </div>
+              <div style="width: 10px; height: 4px; background: rgba(0,0,0,0.3); border-radius: 50%; margin-top: 2px;"></div>
+            </div>
+          `,
+          iconSize: [34, 40],
+          iconAnchor: [17, 38]
+        });
+
+        const marker = L.marker([startLat, startLng], {
+          draggable: true,
+          icon: pinIcon
+        }).addTo(map);
+
+        marker.on("dragend", () => {
+          const pos = marker.getLatLng();
+          syncPinWithReverseGeocode(pos.lat, pos.lng, "Exact Gate Pinned");
+        });
+
+        map.on("click", (e) => {
+          marker.setLatLng([e.latlng.lat, e.latlng.lng]);
+          syncPinWithReverseGeocode(e.latlng.lat, e.latlng.lng, "Exact Spot Pinned");
+        });
+
+        markerRef.current = marker;
+        mapInstanceRef.current = map;
+
+        // Ensure crisp tiles after modal open transition
+        setTimeout(() => map.invalidateSize(), 150);
+        setTimeout(() => map.invalidateSize(), 400);
+
+        if (typeof ResizeObserver !== "undefined" && mapContainerRef.current) {
+          resizeObserver = new ResizeObserver(() => {
+            if (mapInstanceRef.current) {
+              mapInstanceRef.current.invalidateSize();
+            }
+          });
+          resizeObserver.observe(mapContainerRef.current);
+        }
+      }
+    }, 120);
+
+    return () => {
+      clearTimeout(initTimer);
+      if (resizeObserver) resizeObserver.disconnect();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        markerRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  // Keep Leaflet marker synchronized if coordinates change externally
+  useEffect(() => {
+    const latNum = parseFloat(formData.lat);
+    const lngNum = parseFloat(formData.lng);
+    if (markerRef.current && Number.isFinite(latNum) && Number.isFinite(lngNum)) {
+      const curr = markerRef.current.getLatLng();
+      if (Math.abs(curr.lat - latNum) > 0.000001 || Math.abs(curr.lng - lngNum) > 0.000001) {
+        markerRef.current.setLatLng([latNum, lngNum]);
+      }
+    }
+  }, [formData.lat, formData.lng]);
+
   if (!isOpen) return null;
 
-  const handleLocalityChange = (locName) => {
-    const loc = LOCALITIES_MUMBAI.find((l) => l.name === locName);
-    if (loc) {
-      setFormData({
-        ...formData,
-        locality: locName,
-        lat: loc.lat,
-        lng: loc.lng
-      });
+  // Cancel any in-flight live autocomplete call
+  const cancelPendingAutocomplete = () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    if (abortControllerRef.current) abortControllerRef.current.abort();
+  };
+
+  // Trigger 350ms debounced forward geocoding (Photon + Nominatim India-bounded)
+  const triggerDebouncedAutocomplete = (field, rawQuery) => {
+    cancelPendingAutocomplete();
+    const query = rawQuery.trim();
+
+    // Quick static India hub matches for immediate feedback in City field
+    const hubMatches =
+      field === "locality"
+        ? MAJOR_INDIAN_HUBS.filter((h) => !query || h.name.toLowerCase().includes(query.toLowerCase()))
+            .slice(0, 6)
+            .map((h, i) => ({
+              id: `hub_${i}_${h.name}`,
+              title: h.name,
+              name: h.name,
+              displayName: `${h.city}, ${h.state} • Tier-${h.tier} Parking Hub`,
+              formattedAddress: "",
+              locality: h.name,
+              lat: h.lat,
+              lng: h.lng,
+              source: `Tier-${h.tier} Hub`
+            }))
+        : [];
+
+    if (query.length < 2) {
+      setAutocompleteSuggestions(hubMatches);
+      setIsSearchingAutocomplete(false);
+      return;
     }
+
+    if (hubMatches.length > 0) {
+      setAutocompleteSuggestions(hubMatches);
+    }
+
+    setIsSearchingAutocomplete(true);
+    debounceTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const remoteResults = await atlasMaps.autocompleteSearch(query, {
+          limit: 6,
+          signal: controller.signal
+        });
+
+        if (controller.signal.aborted) return;
+
+        // Merge local hub matches (for locality) + remote Photon/Nominatim matches cleanly
+        const merged = [...hubMatches];
+        for (const r of remoteResults) {
+          const isDup = merged.some(
+            (m) =>
+              m.title.toLowerCase() === r.title.toLowerCase() ||
+              (Math.abs(m.lat - r.lat) < 0.002 && Math.abs(m.lng - r.lng) < 0.002)
+          );
+          if (!isDup) merged.push(r);
+        }
+        setAutocompleteSuggestions(merged.slice(0, 6));
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          setAutocompleteSuggestions(hubMatches);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingAutocomplete(false);
+        }
+      }
+    }, 350);
+  };
+
+  // Input change handler for both City/Locality & Address inputs
+  const handleAutocompleteInputChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    setActiveAutocompleteField(field);
+    triggerDebouncedAutocomplete(field, value);
+  };
+
+  // Snap coordinates, city/address, and map pin immediately on suggestion selection
+  const handleSelectSuggestion = (field, item) => {
+    cancelPendingAutocomplete();
+    setActiveAutocompleteField(null);
+    setAutocompleteSuggestions([]);
+
+    const snapLat = Number(parseFloat(item.lat).toFixed(6));
+    const snapLng = Number(parseFloat(item.lng).toFixed(6));
+
+    if (field === "locality") {
+      const chosenLocality = item.locality || item.title || formData.locality;
+      setFormData((prev) => ({
+        ...prev,
+        locality: chosenLocality,
+        lat: snapLat,
+        lng: snapLng
+      }));
+      updatePinAndMap(snapLat, snapLng, 14);
+      setIsLocatingStatusApprox(false);
+      setAutoLocateStatus(`✓ Snapped to ${chosenLocality} (${snapLat.toFixed(4)}, ${snapLng.toFixed(4)})`);
+    } else {
+      const chosenAddress = item.formattedAddress || item.displayName || item.title;
+      const detectedLocality = item.locality || formData.locality;
+      setFormData((prev) => ({
+        ...prev,
+        address: chosenAddress,
+        locality: detectedLocality,
+        lat: snapLat,
+        lng: snapLng
+      }));
+      updatePinAndMap(snapLat, snapLng, 17);
+      setIsLocatingStatusApprox(false);
+      setAutoLocateStatus(
+        `✓ Address Pin Locked: ${snapLat.toFixed(4)}, ${snapLng.toFixed(4)} (${item.source || "ATLAS Geocoder"})`
+      );
+    }
+  };
+
+  // Upgrade Auto-Locate: getCurrentPosition (500m threshold) + coarse IP detection
+  const handleAutoLocateLive = async () => {
+    cancelPendingAutocomplete();
+    setActiveAutocompleteField(null);
+    setIsAutoLocating(true);
+    setAutoLocateStatus("Detecting GPS coordinates (high accuracy)...");
+
+    try {
+      const pos = await atlasMaps.getCurrentPositionDirect();
+      const lat = Number(parseFloat(pos.lat).toFixed(6));
+      const lng = Number(parseFloat(pos.lng).toFixed(6));
+      const accuracy = Math.round(pos.accuracy || 5000);
+
+      if (accuracy <= 500) {
+        // Real mobile GPS or accurate Wi-Fi positioning -> reverse-geocode (zoom=18) & auto-fill all fields
+        const geo = await atlasMaps.reverseGeocode(lat, lng);
+        setFormData((prev) => ({
+          ...prev,
+          lat,
+          lng,
+          locality: geo?.locality || prev.locality,
+          address: geo?.formattedAddress || prev.address
+        }));
+        updatePinAndMap(lat, lng, 17);
+        setIsLocatingStatusApprox(false);
+        setAutoLocateStatus(`✓ Exact GPS Pin Locked (±${accuracy}m)`);
+      } else {
+        // Coarse laptop / ISP IP approximation (> 500m): center map roughly, keep user address clean, focus address search box
+        setFormData((prev) => ({
+          ...prev,
+          lat,
+          lng
+        }));
+        updatePinAndMap(lat, lng, 12);
+        const approxKm = accuracy >= 1000 ? Math.max(1, Math.round(accuracy / 1000)) : (accuracy / 1000).toFixed(1);
+        setIsLocatingStatusApprox(true);
+        setAutoLocateStatus(
+          `Laptop/ISP approximate location detected (~${approxKm} km off). Search your street/PIN above or drag the map pin to your exact parking spot.`
+        );
+        setTimeout(() => {
+          addressInputRef.current?.focus();
+        }, 80);
+      }
+    } catch (err) {
+      console.warn("Auto-locate error:", err);
+      setIsLocatingStatusApprox(true);
+      setAutoLocateStatus(
+        "Unable to read GPS signal. Search your street/PIN above or drag the map pin to your exact parking spot."
+      );
+      setTimeout(() => {
+        addressInputRef.current?.focus();
+      }, 80);
+    } finally {
+      setIsAutoLocating(false);
+    }
+  };
+
+  // Explicit "Center on Pin" button on Mini-Map
+  const handleCenterOnPin = () => {
+    const lat = parseFloat(latestCoordsRef.current.lat);
+    const lng = parseFloat(latestCoordsRef.current.lng);
+    if (mapInstanceRef.current && Number.isFinite(lat) && Number.isFinite(lng)) {
+      mapInstanceRef.current.setView([lat, lng], Math.max(mapInstanceRef.current.getZoom(), 16), {
+        animate: true
+      });
+      mapInstanceRef.current.invalidateSize();
+    }
+  };
+
+  // Manual float entry for Latitude / Longitude inputs
+  const handleCoordinateInputChange = (field, rawValue) => {
+    setFormData((prev) => {
+      const next = { ...prev, [field]: rawValue };
+      const nextLat = parseFloat(field === "lat" ? rawValue : next.lat);
+      const nextLng = parseFloat(field === "lng" ? rawValue : next.lng);
+      if (Number.isFinite(nextLat) && Number.isFinite(nextLng)) {
+        updatePinAndMap(nextLat, nextLng);
+      }
+      return next;
+    });
   };
 
   const handleToggleRecurringDay = (day) => {
@@ -102,44 +554,28 @@ export default function AddListingModal({ isOpen, onClose }) {
     }
   };
 
-  const handleAutoLocateCoordinates = async () => {
-    const query = formData.address || formData.locality;
-    if (!query) {
-      setAutoLocateStatus("Please enter an address or select a locality first.");
-      return;
-    }
-    setIsAutoLocating(true);
-    setAutoLocateStatus("Geocoding via ATLAS Maps API...");
-    try {
-      const results = await atlasMaps.geocodeSearch(query, 1);
-      if (results && results.length > 0) {
-        const top = results[0];
-        setFormData((prev) => ({
-          ...prev,
-          lat: Number(top.lat.toFixed(5)),
-          lng: Number(top.lng.toFixed(5)),
-          address: prev.address || top.displayName
-        }));
-        setAutoLocateStatus(`✓ Pinned: ${top.lat.toFixed(4)}, ${top.lng.toFixed(4)} (${top.source || "ATLAS"})`);
-      } else {
-        setAutoLocateStatus("Address not found via geocoder. Keeping locality coordinates.");
-      }
-    } catch {
-      setAutoLocateStatus("Auto-geocoding offline. You can adjust coordinates manually.");
-    } finally {
-      setIsAutoLocating(false);
-    }
-  };
-
+  // Final Form Submission: clean float coordinates & hexagonal spatial indexing synced directly
   const handleSubmit = (e) => {
     e.preventDefault();
+
+    const parsedLat = parseFloat(formData.lat);
+    const parsedLng = parseFloat(formData.lng);
+    const exactLat = Number.isFinite(parsedLat) ? Number(parsedLat.toFixed(6)) : 19.0657;
+    const exactLng = Number.isFinite(parsedLng) ? Number(parsedLng.toFixed(6)) : 72.8687;
+
+    // Index into PARKIT Hexagonal Spatial Grid without any random offset
+    const hexCell = getGlobalHexSpatialIndex(exactLat, exactLng);
+
     addListing({
       title: formData.title,
       category: formData.category,
       locality: formData.locality,
-      address: formData.address || `${formData.locality}, Mumbai, Maharashtra`,
-      lat: formData.lat + (Math.random() - 0.5) * 0.005, // subtle geo offset for variety
-      lng: formData.lng + (Math.random() - 0.5) * 0.005,
+      address: formData.address || `${formData.locality}, India`,
+      lat: exactLat,
+      lng: exactLng,
+      latitude: exactLat,
+      longitude: exactLng,
+      hexCell,
       hourlyPrice: Number(formData.hourlyPrice),
       dailyPrice: Number(formData.dailyPrice),
       monthlyPrice: Number(formData.monthlyPrice),
@@ -156,7 +592,8 @@ export default function AddListingModal({ isOpen, onClose }) {
         closeTime: formData.closeTime,
         recurringDays: formData.recurringDays,
         blockedDates: [],
-        blockedSlots: []
+        blockedSlots: [],
+        hexCell
       },
       description: formData.description || "Verified parking bay listed by owner on PARKIT marketplace."
     });
@@ -180,7 +617,7 @@ export default function AddListingModal({ isOpen, onClose }) {
               <div>
                 <h3 className="font-extrabold text-base tracking-tight">List a New Parking Space</h3>
                 <p className="text-[11px] text-emerald-100">
-                  GIVE TO RENT • Turn vacant driveways, lots & bays into monthly income
+                  GIVE TO RENT • Turn vacant driveways, lots & bays into monthly income anywhere in India
                 </p>
               </div>
             </div>
@@ -205,7 +642,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                   required
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Bandra West Society Covered Bay"
+                  placeholder="e.g. Society Covered Bay / Office Plot"
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
                 />
               </div>
@@ -228,79 +665,186 @@ export default function AddListingModal({ isOpen, onClose }) {
               </div>
             </div>
 
-            {/* Locality & Address */}
+            {/* Pan-India City / Locality & Full Building / Gate Address with 350ms Live Photon + Nominatim Autocomplete */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
+              {/* CITY / LOCALITY / REGION * */}
+              <div ref={localityWrapperRef} className="relative">
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Mumbai Locality / Region *
+                  City / Locality / Region *
                 </label>
-                <select
-                  value={formData.locality}
-                  onChange={(e) => handleLocalityChange(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
-                >
-                  {LOCALITIES_MUMBAI.filter((l) => l.name !== "All Localities").map((loc) => (
-                    <option key={loc.name} value={loc.name}>
-                      {loc.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    value={formData.locality}
+                    onFocus={() => {
+                      setActiveAutocompleteField("locality");
+                      triggerDebouncedAutocomplete("locality", formData.locality);
+                    }}
+                    onChange={(e) => handleAutocompleteInputChange("locality", e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setActiveAutocompleteField(null);
+                    }}
+                    placeholder="Type city, town or PIN (e.g. Panvel, Pune, 411001)"
+                    className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                  />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+                <span className="block text-[10px] text-slate-400 mt-1">
+                  Search any city, town, landmark, or PIN across India
+                </span>
+
+                {activeAutocompleteField === "locality" && (
+                  <GeocodeDropdown
+                    suggestions={autocompleteSuggestions}
+                    isLoading={isSearchingAutocomplete}
+                    onSelect={(item) => handleSelectSuggestion("locality", item)}
+                    onClose={() => setActiveAutocompleteField(null)}
+                    emptyHint="Type at least 2 characters for live India city & PIN suggestions"
+                  />
+                )}
               </div>
 
-              <div>
+              {/* FULL BUILDING / GATE ADDRESS * */}
+              <div ref={addressWrapperRef} className="relative">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                     Full Building / Gate Address *
                   </label>
                   <button
                     type="button"
-                    onClick={handleAutoLocateCoordinates}
+                    onClick={handleAutoLocateLive}
                     disabled={isAutoLocating}
-                    className="text-[11px] font-black text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1 transition cursor-pointer"
-                    title="Auto-geolocate address via ATLAS Geocoding API"
+                    className="text-[11px] font-black text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1 transition cursor-pointer disabled:opacity-60"
+                    title="Auto-Locate via GPS (checks accuracy threshold for exact vs IP location)"
                   >
-                    <MapPin className="w-3 h-3 text-emerald-600" />
-                    <span>{isAutoLocating ? "Geocoding..." : "Auto-Locate via ATLAS API"}</span>
+                    <LocateFixed className={`w-3.5 h-3.5 text-emerald-600 ${isAutoLocating ? "animate-spin" : ""}`} />
+                    <span>{isAutoLocating ? "Locating..." : "Auto-Locate"}</span>
                   </button>
                 </div>
-                <input
-                  type="text"
-                  required
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  placeholder="e.g. Wing B, Hiranandani Estate, Thane West"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
-                />
-                {autoLocateStatus && (
-                  <div className="mt-1 text-[11px] font-semibold text-emerald-700">
-                    {autoLocateStatus}
-                  </div>
+
+                <div className="relative">
+                  <input
+                    ref={addressInputRef}
+                    type="text"
+                    required
+                    value={formData.address}
+                    onFocus={() => {
+                      if (formData.address.trim().length >= 2) {
+                        setActiveAutocompleteField("address");
+                        triggerDebouncedAutocomplete("address", formData.address);
+                      }
+                    }}
+                    onChange={(e) => handleAutocompleteInputChange("address", e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setActiveAutocompleteField(null);
+                    }}
+                    placeholder="Type street, landmark or PIN (e.g. 410206, Hinjewadi Phase 1)"
+                    className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                  />
+                  {activeAutocompleteField === "address" && isSearchingAutocomplete ? (
+                    <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  ) : (
+                    <Navigation className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  )}
+                </div>
+                <span className="block text-[10px] text-slate-400 mt-1">
+                  Click any suggestion below to snap coordinates & pin
+                </span>
+
+                {activeAutocompleteField === "address" && (
+                  <GeocodeDropdown
+                    suggestions={autocompleteSuggestions}
+                    isLoading={isSearchingAutocomplete}
+                    onSelect={(item) => handleSelectSuggestion("address", item)}
+                    onClose={() => setActiveAutocompleteField(null)}
+                    emptyHint="No matches yet — try entering your street, landmark, or 6-digit PIN"
+                  />
                 )}
-                <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100">
-                  <div>
-                    <label className="block text-[10px] font-extrabold uppercase text-slate-400 mb-0.5">
-                      Latitude (ATLAS)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={formData.lat}
-                      onChange={(e) => setFormData({ ...formData, lat: parseFloat(e.target.value) || formData.lat })}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-700"
-                    />
+              </div>
+            </div>
+
+            {/* Coordinates Block & Mandatory Interactive 220px Leaflet Mini-Map Right Below */}
+            <div className="space-y-3">
+              {/* Latitude (ATLAS) & Longitude (ATLAS) Inputs */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
+                    Latitude (ATLAS)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={formData.lat}
+                    onChange={(e) => handleCoordinateInputChange("lat", e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
+                    Longitude (ATLAS)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={formData.lng}
+                    onChange={(e) => handleCoordinateInputChange("lng", e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              {/* Status / Coarse IP Notice Banner */}
+              {autoLocateStatus && (
+                <div
+                  className={`p-3 rounded-xl text-xs font-bold flex items-start gap-2.5 border transition ${
+                    isLocatingStatusApprox
+                      ? "bg-amber-50 text-amber-950 border-amber-300 shadow-sm"
+                      : "bg-emerald-50 text-emerald-900 border-emerald-200"
+                  }`}
+                >
+                  {isLocatingStatusApprox ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  )}
+                  <span className="flex-1 text-[11px] leading-snug">{autoLocateStatus}</span>
+                </div>
+              )}
+
+              {/* Mandatory 220px Interactive Mini-Map Directly Below Lat/Lng */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Interactive Parking Bay Pin</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    Drag pin or click map to adjust gate spot
+                  </span>
+                </div>
+
+                <div className="relative w-full h-[220px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner z-0">
+                  <div ref={mapContainerRef} className="w-full h-full z-0" />
+
+                  {/* Top-Right Atlas Voyager Attribution Pill */}
+                  <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-xl shadow-md border border-slate-200 text-[10px] font-black text-slate-700 pointer-events-none">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Atlas Voyager OSM</span>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-extrabold uppercase text-slate-400 mb-0.5">
-                      Longitude (ATLAS)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={formData.lng}
-                      onChange={(e) => setFormData({ ...formData, lng: parseFloat(e.target.value) || formData.lng })}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-700"
-                    />
-                  </div>
+
+                  {/* Bottom-Right Crosshair "Center on Pin" Button */}
+                  <button
+                    type="button"
+                    onClick={handleCenterOnPin}
+                    className="absolute bottom-2.5 right-2.5 z-[400] flex items-center gap-1.5 bg-white hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 px-3 py-1.5 rounded-xl shadow-lg border border-slate-200 text-[11px] font-extrabold transition cursor-pointer"
+                    title="Center map view on pinned location"
+                  >
+                    <Crosshair className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Center on Pin</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -311,7 +855,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-emerald-600" />
                   <span className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
-                    AI Suggested Price Engine
+                    AI Suggested Price Engine (Pan-India Dynamic)
                   </span>
                 </div>
                 <span className="text-xs font-black text-emerald-700 bg-white px-2.5 py-0.5 rounded-full border border-emerald-200 shadow-sm">

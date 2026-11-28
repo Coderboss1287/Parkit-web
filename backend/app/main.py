@@ -62,10 +62,19 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
-# Enable CORS for frontend and external callers
+# Enable Production CORS for GitHub Pages frontend, mobile tunnels, and local dev
+allowed_origins = [
+    "https://coderboss1287.github.io",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://localhost:8000",
+    "*"
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

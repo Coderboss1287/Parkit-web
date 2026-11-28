@@ -190,7 +190,14 @@ export default function Navbar() {
                   {profileDropdownOpen && (
                     <div className="absolute right-0 mt-2 w-52 bg-white rounded-2xl shadow-xl border border-slate-100 py-2 z-50">
                       <div className="px-4 py-2 border-b border-slate-100">
-                        <p className="text-xs font-bold text-slate-800">{user?.name}</p>
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-xs font-bold text-slate-800 truncate">{user?.name}</p>
+                          {user?.role && (
+                            <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase rounded-full bg-blue-100 text-parkit-royal flex-shrink-0">
+                              {user.role === "owner" ? "Owner" : "Driver"}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-slate-400 truncate">{user?.email}</p>
                       </div>
 

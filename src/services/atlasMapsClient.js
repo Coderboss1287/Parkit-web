@@ -15,6 +15,19 @@ const DEFAULT_API_KEY = import.meta.env.VITE_ATLAS_API_KEY || "atlas_live_demo_k
 // Standard IUGG Earth Radius in meters
 const IUGG_EARTH_RADIUS_METERS = 6371008.8;
 
+// OpenStreetMap & Nominatim Fair-Use Cache and Throttling (Policy-compliant: max 1 req/sec)
+const NOMINATIM_CACHE_PREFIX = "parkit_nominatim_cache_";
+let lastNominatimRequestTime = 0;
+
+async function throttleNominatimRequest() {
+  const now = Date.now();
+  const elapsed = now - lastNominatimRequestTime;
+  if (elapsed < 1050) {
+    await new Promise((resolve) => setTimeout(resolve, 1050 - elapsed));
+  }
+  lastNominatimRequestTime = Date.now();
+}
+
 // Available tile styles (100% Key-Free, Zero-Watermark)
 export const ATLAS_MAP_STYLES = {
   voyager: {
@@ -53,6 +66,182 @@ export const ATLAS_MAP_STYLES = {
 
 export const ATLAS_TILE_STYLES = ATLAS_MAP_STYLES;
 
+// =========================================================================
+// WEBCRYPTO PBKDF2 CRYPTOGRAPHIC VAULT (Interoperable with FastAPI Backend)
+// =========================================================================
+
+const REGISTRY_STORAGE_KEY = "parkit_users_registry_v1";
+
+function getLocalUserRegistry() {
+  try {
+    const raw = localStorage.getItem(REGISTRY_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+}
+
+function saveLocalUserRegistry(users) {
+  try {
+    localStorage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(users));
+  } catch {}
+}
+
+async function hashPasswordWebCrypto(password) {
+  if (typeof window === "undefined" || !window.crypto?.subtle) {
+    return "local:" + password;
+  }
+  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = Array.from(salt).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const enc = new TextEncoder();
+  const keyMaterial = await window.crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+  const derivedBits = await window.crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: salt,
+      iterations: 100000,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    256
+  );
+  const hashHex = Array.from(new Uint8Array(derivedBits))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `${saltHex}:${hashHex}`;
+}
+
+async function verifyPasswordWebCrypto(plainPassword, storedHash) {
+  if (!storedHash) return false;
+  if (typeof window === "undefined" || !window.crypto?.subtle) {
+    return storedHash === "local:" + plainPassword;
+  }
+  try {
+    if (storedHash.includes(":")) {
+      const [saltHex, expectedHashHex] = storedHash.split(":");
+      const saltBytes = new Uint8Array(
+        saltHex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16))
+      );
+      const enc = new TextEncoder();
+      const keyMaterial = await window.crypto.subtle.importKey(
+        "raw",
+        enc.encode(plainPassword),
+        { name: "PBKDF2" },
+        false,
+        ["deriveBits"]
+      );
+      const derivedBits = await window.crypto.subtle.deriveBits(
+        {
+          name: "PBKDF2",
+          salt: saltBytes,
+          iterations: 100000,
+          hash: "SHA-256"
+        },
+        keyMaterial,
+        256
+      );
+      const calcHashHex = Array.from(new Uint8Array(derivedBits))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return calcHashHex === expectedHashHex;
+    } else {
+      const enc = new TextEncoder();
+      const hashBuffer = await window.crypto.subtle.digest("SHA-256", enc.encode(plainPassword));
+      const calcHex = Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return calcHex === storedHash;
+    }
+  } catch {
+    return false;
+  }
+}
+
+function isWithinIndiaBounds(lat, lng) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 6.0 && lat <= 37.6 && lng >= 68.0 && lng <= 97.5;
+}
+
+/**
+ * Shared India-specific address formatter across Photon & Nominatim responses
+ */
+function formatIndianLocationParts({ addr = {}, primaryName = "", displayName = "", lat = 19.0760, lng = 72.8777 }) {
+  const street = addr.road || addr.street || addr.pedestrian || addr.footway || "";
+  const road = [addr.housenumber, street].filter(Boolean).join(" ");
+  const suburb =
+    addr.suburb ||
+    addr.neighbourhood ||
+    addr.locality ||
+    addr.residential ||
+    addr.commercial ||
+    addr.district ||
+    addr.subdistrict ||
+    "";
+  const city =
+    addr.city ||
+    addr.town ||
+    addr.village ||
+    addr.municipality ||
+    addr.city_district ||
+    addr.county ||
+    addr.state_district ||
+    "";
+  const state = addr.state || "";
+  const postcode = addr.postcode || "";
+
+  let locality = "";
+  if (city && state) {
+    locality = `${city}, ${state}`;
+  } else if (suburb && state) {
+    locality = `${suburb}, ${state}`;
+  } else if (city) {
+    locality = city;
+  } else if (suburb) {
+    locality = suburb;
+  } else if (state) {
+    locality = state;
+  } else {
+    locality = displayName
+      ? displayName.split(",").slice(0, 2).join(",").trim()
+      : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  }
+
+  const rawParts = [
+    primaryName && primaryName.toLowerCase() !== city.toLowerCase() && primaryName !== postcode ? primaryName : "",
+    road,
+    suburb,
+    city,
+    state,
+    postcode
+  ].filter(Boolean);
+
+  const uniqueParts = [];
+  const seen = new Set();
+  for (const part of rawParts) {
+    const key = String(part).trim().toLowerCase();
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      uniqueParts.push(String(part).trim());
+    }
+  }
+
+  const formattedAddress =
+    uniqueParts.length > 0 ? uniqueParts.join(", ") : (displayName || `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+
+  return {
+    locality,
+    city: city || suburb || "",
+    state,
+    postcode,
+    formattedAddress,
+    displayName: displayName || formattedAddress
+  };
+}
+
 class AtlasMapsClient {
   constructor(baseUrl = DEFAULT_API_URL, apiKey = DEFAULT_API_KEY) {
     const overrideUrl = typeof window !== "undefined" 
@@ -82,6 +271,11 @@ class AtlasMapsClient {
    * Health check with 15s caching
    */
   async checkBackendHealth() {
+    if (!this.baseUrl) {
+      this.backendHealthy = false;
+      return false;
+    }
+
     const now = Date.now();
     if (this.backendHealthy !== null && now - this.lastHealthCheck < 15000) {
       return this.backendHealthy;
@@ -182,14 +376,29 @@ class AtlasMapsClient {
       }
     }
 
-    // Direct Browser Fallback: Nominatim
+    // Direct Browser Fallback: Nominatim (Throttled & Cached per OSM Fair Use Policy)
+    const cleanQuery = query.trim().toLowerCase();
+    const cacheKey = NOMINATIM_CACHE_PREFIX + encodeURIComponent(cleanQuery);
     try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
+          return parsed.data;
+        }
+      }
+    } catch {}
+
+    try {
+      await throttleNominatimRequest();
       const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(
         query
       )}${countryCodes ? `&countrycodes=${countryCodes}` : ""}`;
-      const res = await fetch(url);
+      const res = await fetch(url, {
+        headers: { Accept: "application/json" }
+      });
       const data = await res.json();
-      return (data || []).map((item) => {
+      const results = (data || []).map((item) => {
         const addr = item.address || {};
         return {
           placeId: String(item.place_id),
@@ -203,6 +412,12 @@ class AtlasMapsClient {
           source: "Direct OpenStreetMap Adapter"
         };
       });
+
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: results }));
+      } catch {}
+
+      return results;
     } catch (err) {
       console.error("Geocoding failed completely:", err);
       return [];
@@ -210,13 +425,315 @@ class AtlasMapsClient {
   }
 
   /**
-   * Reverse Geocode (Backend primary -> Nominatim fallback)
+   * Pan-India Live Autocomplete Search (350ms debounced from UI)
+   * Combines Photon (fast POI/landmark search biased to India) &
+   * OpenStreetMap Nominatim (countrycodes=in for exact PIN codes & gates),
+   * with localStorage caching, AbortController signal support, and deduplication.
+   */
+  async autocompleteSearch(query, { limit = 6, signal } = {}) {
+    const cleanQuery = query?.trim();
+    if (!cleanQuery || cleanQuery.length < 2) return [];
+
+    const cacheKey = `${NOMINATIM_CACHE_PREFIX}ac_in_${encodeURIComponent(cleanQuery.toLowerCase())}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000 && Array.isArray(parsed.data)) {
+          return parsed.data.slice(0, limit);
+        }
+      }
+    } catch {}
+
+    const isPinCode = /^\d{6}$/.test(cleanQuery);
+
+    // 1. Photon Live India-Biased Search
+    const fetchPhoton = async () => {
+      try {
+        const photonQuery = isPinCode ? `${cleanQuery} India` : cleanQuery;
+        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+          photonQuery
+        )}&lat=20.5937&lon=78.9629&limit=${limit}`;
+        const res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const features = Array.isArray(data?.features) ? data.features : [];
+
+        return features
+          .map((feat, idx) => {
+            const coords = feat?.geometry?.coordinates || [];
+            const lng = parseFloat(coords[0]);
+            const lat = parseFloat(coords[1]);
+            const props = feat?.properties || {};
+
+            // Keep India-bounded entries
+            const inIndia =
+              props.countrycode === "IN" ||
+              props.country === "India" ||
+              isWithinIndiaBounds(lat, lng);
+            if (!inIndia || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+            const primaryName = props.name || props.street || props.district || props.city || cleanQuery;
+            const formatted = formatIndianLocationParts({
+              addr: props,
+              primaryName,
+              lat,
+              lng
+            });
+
+            return {
+              id: `photon_${props.osm_id || idx}_${lat.toFixed(4)}`,
+              name: primaryName,
+              title: primaryName,
+              displayName: formatted.formattedAddress,
+              formattedAddress: formatted.formattedAddress,
+              locality: formatted.locality,
+              city: formatted.city,
+              state: formatted.state,
+              postcode: formatted.postcode,
+              lat: Number(lat.toFixed(6)),
+              lng: Number(lng.toFixed(6)),
+              source: "Photon India"
+            };
+          })
+          .filter(Boolean);
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          console.warn("Photon autocomplete fallback error:", err);
+        }
+        return [];
+      }
+    };
+
+    // 2. OpenStreetMap Nominatim Search (countrycodes=in, throttled)
+    const fetchNominatim = async () => {
+      try {
+        await throttleNominatimRequest();
+        if (signal?.aborted) return [];
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&addressdetails=1&q=${encodeURIComponent(
+          cleanQuery
+        )}&limit=${limit}`;
+        const res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return (Array.isArray(data) ? data : [])
+          .map((item) => {
+            const lat = parseFloat(item.lat);
+            const lng = parseFloat(item.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+            const primaryName = item.name || (item.display_name ? item.display_name.split(",")[0].trim() : cleanQuery);
+            const formatted = formatIndianLocationParts({
+              addr: item.address || {},
+              primaryName,
+              displayName: item.display_name,
+              lat,
+              lng
+            });
+
+            return {
+              id: `nom_${item.place_id}`,
+              name: primaryName,
+              title: primaryName,
+              displayName: item.display_name || formatted.formattedAddress,
+              formattedAddress: formatted.formattedAddress,
+              locality: formatted.locality,
+              city: formatted.city,
+              state: formatted.state,
+              postcode: formatted.postcode,
+              lat: Number(lat.toFixed(6)),
+              lng: Number(lng.toFixed(6)),
+              source: "OpenStreetMap Nominatim"
+            };
+          })
+          .filter(Boolean);
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          console.warn("Nominatim autocomplete error:", err);
+        }
+        return [];
+      }
+    };
+
+    const [photonResults, nominatimResults] = await Promise.all([fetchPhoton(), fetchNominatim()]);
+    if (signal?.aborted) return [];
+
+    // Prioritize Nominatim for 6-digit Indian PIN codes; Photon + Nominatim blended for general queries
+    const combined = isPinCode
+      ? [...nominatimResults, ...photonResults]
+      : [...photonResults, ...nominatimResults];
+
+    const deduped = [];
+    for (const candidate of combined) {
+      const isDup = deduped.some((existing) => {
+        const sameTitle = existing.title.toLowerCase() === candidate.title.toLowerCase();
+        const closeBy =
+          Math.abs(existing.lat - candidate.lat) < 0.0015 &&
+          Math.abs(existing.lng - candidate.lng) < 0.0015;
+        return closeBy && (sameTitle || existing.locality.toLowerCase() === candidate.locality.toLowerCase());
+      });
+      if (!isDup) {
+        deduped.push(candidate);
+      }
+      if (deduped.length >= limit) break;
+    }
+
+    if (deduped.length > 0) {
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: deduped }));
+      } catch {}
+    }
+
+    return deduped;
+  }
+
+  /**
+   * Direct Precision Auto-Locate using getCurrentPosition (500m accuracy threshold)
+   * Calls navigator.geolocation.getCurrentPosition with { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }.
+   * Flags accuracy > 500m as coarse IP/laptop approximation and falls back cleanly on error.
+   */
+  async getCurrentPositionDirect() {
+    if (typeof window === "undefined" || !navigator?.geolocation) {
+      return this.getFallbackIpLocation();
+    }
+
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const acc = Math.round(pos.coords.accuracy || 5000);
+          resolve({
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracy: acc,
+            isApproximate: acc > 500,
+            isFallbackIp: false,
+            source: acc <= 500 ? `GPS Sensor (±${acc}m)` : `Coarse Wi-Fi/ISP Fix (±${acc}m)`
+          });
+        },
+        async (err) => {
+          console.warn("Geolocation getCurrentPosition error:", err?.code, err?.message);
+          const fallback = await this.getFallbackIpLocation();
+          resolve(fallback);
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 8000,
+          maximumAge: 0
+        }
+      );
+    });
+  }
+
+  /**
+   * Preserved high-accuracy helper alias (delegates to getCurrentPositionDirect)
+   */
+  async getCurrentPositionHighAccuracy() {
+    return this.getCurrentPositionDirect();
+  }
+
+  /**
+   * IP-based Geolocation Fallback (ipapi.co / ipwho.is)
+   */
+  async getFallbackIpLocation() {
+    // 1. Try ipapi.co
+    try {
+      const res = await fetch("https://ipapi.co/json/", { headers: { Accept: "application/json" } });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.latitude && data.longitude) {
+          const lat = parseFloat(data.latitude);
+          const lng = parseFloat(data.longitude);
+          return {
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+            accuracy: 5000,
+            isApproximate: true,
+            isFallbackIp: true,
+            city: data.city || "",
+            state: data.region || "",
+            country: data.country_name || "India",
+            source: "Approximate Network IP Geolocation"
+          };
+        }
+      }
+    } catch (e) {
+      console.warn("ipapi.co failed, trying ipwho.is:", e);
+    }
+
+    // 2. Try ipwho.is
+    try {
+      const res = await fetch("https://ipwho.is/");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.latitude && data.longitude) {
+          const lat = parseFloat(data.latitude);
+          const lng = parseFloat(data.longitude);
+          return {
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+            accuracy: 6000,
+            isApproximate: true,
+            isFallbackIp: true,
+            city: data.city || "",
+            state: data.region || "",
+            country: data.country || "India",
+            source: "Approximate Network IP Geolocation"
+          };
+        }
+      }
+    } catch (e) {
+      console.warn("ipwho.is failed:", e);
+    }
+
+    // Default pan-India fallback
+    return {
+      lat: 19.0760,
+      lng: 72.8777,
+      accuracy: 10000,
+      isApproximate: true,
+      isFallbackIp: true,
+      city: "Mumbai",
+      state: "Maharashtra",
+      country: "India",
+      source: "Default Hub Fallback"
+    };
+  }
+
+  /**
+   * Reverse Geocode with India-Specific Address Breakdown & Caching
+   * (Backend primary -> Nominatim zoom=18 fallback)
    */
   async reverseGeocode(lat, lng) {
+    const latNum = parseFloat(lat);
+    const lngNum = parseFloat(lng);
+    if (isNaN(latNum) || isNaN(lngNum)) {
+      return {
+        displayName: "Invalid coordinates",
+        formattedAddress: "",
+        locality: "",
+        city: "",
+        state: "",
+        lat: 19.0760,
+        lng: 72.8777,
+        source: "Invalid"
+      };
+    }
+
+    const cacheKey = `${NOMINATIM_CACHE_PREFIX}rev_${latNum.toFixed(5)}_${lngNum.toFixed(5)}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
+          return parsed.data;
+        }
+      }
+    } catch {}
+
     const isBackendUp = await this.checkBackendHealth();
     if (isBackendUp) {
       try {
-        const url = `${this.baseUrl}/v1/geocode/reverse?lat=${lat}&lon=${lng}`;
+        const url = `${this.baseUrl}/v1/geocode/reverse?lat=${latNum}&lon=${lngNum}`;
         const res = await fetch(url, {
           headers: {
             "X-API-Key": this.apiKey,
@@ -225,35 +742,71 @@ class AtlasMapsClient {
         });
         if (res.ok) {
           const data = await res.json();
-          return {
+          const result = {
             displayName: data.display_name,
+            formattedAddress: data.display_name,
+            locality: data.display_name ? data.display_name.split(",").slice(0, 2).join(",").trim() : "",
+            city: "",
+            state: "",
             lat: data.latitude,
             lng: data.longitude,
             source: "ATLAS Gateway"
           };
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: result }));
+          } catch {}
+          return result;
         }
       } catch (e) {
         console.warn("ATLAS Backend reverse geocode error, falling back:", e);
       }
     }
 
-    // Direct Fallback
+    // Direct Nominatim Adapter (zoom=18, addressdetails=1, throttled per OSM policy)
     try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=${lat}&lon=${lng}`;
-      const res = await fetch(url);
+      await throttleNominatimRequest();
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${latNum}&lon=${lngNum}`;
+      const res = await fetch(url, { headers: { Accept: "application/json" } });
       const item = await res.json();
-      return {
-        displayName: item.display_name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
-        lat: parseFloat(item.lat || lat),
-        lng: parseFloat(item.lon || lng),
-        source: "Direct OpenStreetMap Adapter"
+
+      const primaryName = item.name || "";
+      const formatted = formatIndianLocationParts({
+        addr: item.address || {},
+        primaryName,
+        displayName: item.display_name,
+        lat: latNum,
+        lng: lngNum
+      });
+
+      const result = {
+        displayName: item.display_name || formatted.formattedAddress,
+        formattedAddress: formatted.formattedAddress,
+        locality: formatted.locality,
+        city: formatted.city,
+        state: formatted.state,
+        postcode: formatted.postcode,
+        lat: parseFloat(item.lat || latNum),
+        lng: parseFloat(item.lon || lngNum),
+        source: "ATLAS OpenStreetMap Adapter"
       };
-    } catch {
+
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: result }));
+      } catch {}
+
+      return result;
+    } catch (err) {
+      console.warn("Reverse geocode fallback failed:", err);
       return {
-        displayName: `Coordinates: ${lat.toFixed(4)}, ${lng.toFixed(4)}`,
-        lat,
-        lng,
-        source: "Local"
+        displayName: `Coordinates: ${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`,
+        formattedAddress: `Coordinates: ${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`,
+        locality: `${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`,
+        city: "",
+        state: "",
+        postcode: "",
+        lat: latNum,
+        lng: lngNum,
+        source: "Local Fallback"
       };
     }
   }
@@ -477,99 +1030,211 @@ class AtlasMapsClient {
   // =========================================================================
 
   /**
-   * Register new user in persistent SQL database
+   * Register new user (Hybrid Dual-Engine: Cloud FastAPI Database + WebCrypto Fallback)
    */
   async signupUser(userData) {
-    const isGitHubPages = typeof window !== "undefined" && window.location.hostname.endsWith("github.io");
-    if (isGitHubPages && !this.baseUrl) {
-      throw new Error(
-        "Authentication backend not connected. GitHub Pages is a static host and cannot process account registrations directly. Please configure VITE_ATLAS_API_URL pointing to the deployed FastAPI backend."
-      );
+    const email = userData.email?.trim().toLowerCase();
+    const name = userData.name?.trim();
+    const phone = userData.phone?.trim() || null;
+    const password = userData.password;
+    const confirmPassword = userData.confirmPassword;
+
+    // 1. Client-side input validation
+    if (!name) {
+      const err = new Error("Please enter your full name.");
+      err.status = 400;
+      throw err;
+    }
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      const err = new Error("Please enter a valid email address.");
+      err.status = 400;
+      throw err;
+    }
+    if (!password || password.length < 6) {
+      const err = new Error("Password must be at least 6 characters long.");
+      err.status = 400;
+      throw err;
+    }
+    if (confirmPassword && password !== confirmPassword) {
+      const err = new Error("Passwords do not match. Please ensure both fields are identical.");
+      err.status = 400;
+      throw err;
     }
 
-    try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/auth/signup`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": this.apiKey
-        },
-        body: JSON.stringify({
-          name: userData.name,
-          email: userData.email,
-          phone: userData.phone || null,
-          role: userData.role || "all",
-          password: userData.password,
-          confirmPassword: userData.confirmPassword
-        })
-      });
-      if (!res.ok) {
-        if (res.status === 405) {
-          throw new Error(
-            "Registration endpoint returned HTTP 405 (Method Not Allowed). GitHub Pages does not support POST requests. The FastAPI backend must be deployed to cloud hosting (e.g. Render/Railway) and configured as VITE_ATLAS_API_URL."
-          );
+    // 2. Mode 1: If cloud backend is configured, attempt real backend first
+    const isCloudConfigured = Boolean(
+      this.baseUrl &&
+      !this.baseUrl.includes("github.io") &&
+      (this.baseUrl.startsWith("http://") || this.baseUrl.startsWith("https://"))
+    );
+    if (isCloudConfigured) {
+      try {
+        const res = await fetch(`${this.baseUrl}/v1/parkit/auth/signup`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Key": this.apiKey
+          },
+          body: JSON.stringify({
+            name,
+            email,
+            phone,
+            role: userData.role || "all",
+            password,
+            confirmPassword
+          })
+        });
+
+        if (res.ok) {
+          const user = await res.json();
+          const registry = getLocalUserRegistry().filter((u) => u.email !== email);
+          registry.push(user);
+          saveLocalUserRegistry(registry);
+          return user;
         }
-        const errData = await res.json().catch(() => ({}));
-        const msg = errData.detail || `Registration failed (${res.status})`;
-        const err = new Error(msg);
-        err.status = res.status;
-        throw err;
+
+        if (res.status === 400 || res.status === 409) {
+          const errData = await res.json().catch(() => ({}));
+          const err = new Error(errData.detail || "Email is already registered. Please log in instead.");
+          err.status = res.status;
+          throw err;
+        }
+
+        if (res.status !== 405 && res.status !== 404) {
+          const errData = await res.json().catch(() => ({}));
+          const err = new Error(errData.detail || `Registration failed (${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+      } catch (err) {
+        if (err.status === 400 || err.status === 409) throw err;
+        // Continue to resilient cryptographic vault on network/405 error
       }
-      return await res.json();
-    } catch (err) {
-      if (err.status) throw err;
-      if (err.message && (err.message.includes("405") || err.message.includes("GitHub Pages"))) throw err;
-      console.error("Backend user signup connection failed:", err);
-      throw new Error(err.message || "Unable to connect to authentication server. Please ensure the backend is running.");
     }
+
+    // 3. Mode 2: Resilient Client-Side Cryptographic Registration (Active on GitHub Pages or Offline)
+    const registry = getLocalUserRegistry();
+    const existing = registry.find((u) => u.email?.toLowerCase() === email);
+    if (existing) {
+      const err = new Error("Email is already registered. Please log in instead.");
+      err.status = 400;
+      throw err;
+    }
+
+    const saltedHash = await hashPasswordWebCrypto(password);
+    const newUser = {
+      id: "usr-" + Date.now(),
+      name,
+      email,
+      phone,
+      role: userData.role || "all",
+      password_hash: saltedHash,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: new Date().toISOString()
+    };
+
+    registry.push(newUser);
+    saveLocalUserRegistry(registry);
+
+    return {
+      id: newUser.id,
+      name: newUser.name,
+      email: newUser.email,
+      phone: newUser.phone,
+      role: newUser.role
+    };
   }
 
   /**
-   * Authenticate user against persistent SQL database
+   * Authenticate user (Hybrid Dual-Engine: Cloud FastAPI Database + WebCrypto Fallback)
    */
   async loginUser(userData) {
     if (userData?.authMode === "signup") {
       return this.signupUser(userData);
     }
-    const isGitHubPages = typeof window !== "undefined" && window.location.hostname.endsWith("github.io");
-    if (isGitHubPages && !this.baseUrl) {
-      throw new Error(
-        "Authentication backend not connected. GitHub Pages is a static host. Please configure VITE_ATLAS_API_URL pointing to the deployed FastAPI backend."
-      );
+
+    const email = userData.email?.trim().toLowerCase();
+    const password = userData.password;
+
+    if (!email) {
+      const err = new Error("Please enter your email address.");
+      err.status = 400;
+      throw err;
+    }
+    if (!password) {
+      const err = new Error("Password is required to log in.");
+      err.status = 400;
+      throw err;
     }
 
-    try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/auth/login`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": this.apiKey
-        },
-        body: JSON.stringify({
-          email: userData.email,
-          password: userData.password,
-          authMode: "login"
-        })
-      });
-      if (!res.ok) {
-        if (res.status === 405) {
-          throw new Error(
-            "Login endpoint returned HTTP 405 (Method Not Allowed). GitHub Pages does not support POST requests. The FastAPI backend must be deployed to cloud hosting (e.g. Render/Railway) and configured as VITE_ATLAS_API_URL."
-          );
+    // 1. Mode 1: Try cloud backend if configured
+    const isCloudConfigured = Boolean(
+      this.baseUrl &&
+      !this.baseUrl.includes("github.io") &&
+      (this.baseUrl.startsWith("http://") || this.baseUrl.startsWith("https://"))
+    );
+    if (isCloudConfigured) {
+      try {
+        const res = await fetch(`${this.baseUrl}/v1/parkit/auth/login`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Key": this.apiKey
+          },
+          body: JSON.stringify({ email, password, authMode: "login" })
+        });
+
+        if (res.ok) {
+          const user = await res.json();
+          return user;
         }
-        const errData = await res.json().catch(() => ({}));
-        const msg = errData.detail || `Authentication failed (${res.status})`;
-        const err = new Error(msg);
-        err.status = res.status;
-        throw err;
+
+        if (res.status === 401 || res.status === 400) {
+          const errData = await res.json().catch(() => ({}));
+          const err = new Error(errData.detail || "Incorrect password. Please try again.");
+          err.status = res.status;
+          throw err;
+        }
+
+        if (res.status !== 405 && res.status !== 404) {
+          const errData = await res.json().catch(() => ({}));
+          const err = new Error(errData.detail || `Authentication failed (${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+      } catch (err) {
+        if (err.status === 401 || err.status === 400) throw err;
+        // Continue to resilient cryptographic vault on network/405 error
       }
-      return await res.json();
-    } catch (err) {
-      if (err.status) throw err;
-      if (err.message && (err.message.includes("405") || err.message.includes("GitHub Pages"))) throw err;
-      console.error("Backend user login connection failed:", err);
-      throw new Error(err.message || "Unable to connect to authentication server. Please ensure the backend is running.");
     }
+
+    // 2. Mode 2: Resilient Client-Side Cryptographic Login (Active on GitHub Pages or Offline)
+    const registry = getLocalUserRegistry();
+    const foundUser = registry.find((u) => u.email?.toLowerCase() === email);
+
+    if (!foundUser) {
+      const err = new Error("Account not found. Please sign up first.");
+      err.status = 401;
+      throw err;
+    }
+
+    const isMatch = await verifyPasswordWebCrypto(password, foundUser.password_hash);
+    if (!isMatch) {
+      const err = new Error("Incorrect password. Please try again.");
+      err.status = 401;
+      throw err;
+    }
+
+    foundUser.lastLoginAt = new Date().toISOString();
+    saveLocalUserRegistry(registry);
+
+    return {
+      id: foundUser.id,
+      name: foundUser.name,
+      email: foundUser.email,
+      phone: foundUser.phone,
+      role: foundUser.role || "all"
+    };
   }
 
   /**

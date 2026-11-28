@@ -27,9 +27,101 @@ export const LOCATION_PREMIUMS = {
   "CBD Belapur, Navi Mumbai": 5,
   "Naupada, Thane West": 10,
   "Ghodbunder Road, Thane": 5,
-  "Panvel, Navi Mumbai": 0,
+  "Panvel, Navi Mumbai": 5,
   "default": 10
 };
+
+/**
+ * Computes dynamic location adjustment across all of India (Metro Tier 1, Tier 2, Tier 3 & Towns)
+ */
+export function getLocationPremium(locality = "") {
+  if (!locality || typeof locality !== "string") return 10;
+
+  // Direct match if available
+  if (LOCATION_PREMIUMS[locality] !== undefined) {
+    return LOCATION_PREMIUMS[locality];
+  }
+
+  const loc = locality.toLowerCase();
+
+  // 1. Prime Business Districts & High-Density Commercial Corridors (+30 to +35)
+  if (
+    loc.includes("bkc") ||
+    loc.includes("bandra") ||
+    loc.includes("colaba") ||
+    loc.includes("fort") ||
+    loc.includes("lower parel") ||
+    loc.includes("connaught place") ||
+    loc.includes("cyber city") ||
+    loc.includes("koramangala") ||
+    loc.includes("indiranagar") ||
+    loc.includes("whitefield") ||
+    loc.includes("hitec city") ||
+    loc.includes("gachibowli") ||
+    loc.includes("salt lake") ||
+    loc.includes("t. nagar") ||
+    loc.includes("t nagar") ||
+    loc.includes("nariman")
+  ) {
+    return 30;
+  }
+
+  // 2. Tier 1 Metros & Major Urban Agglomerations (+20 to +25)
+  if (
+    loc.includes("mumbai") ||
+    loc.includes("delhi") ||
+    loc.includes("bengaluru") ||
+    loc.includes("bangalore") ||
+    loc.includes("hyderabad") ||
+    loc.includes("chennai") ||
+    loc.includes("kolkata") ||
+    loc.includes("pune") ||
+    loc.includes("gurugram") ||
+    loc.includes("gurgaon") ||
+    loc.includes("noida") ||
+    loc.includes("navi mumbai") ||
+    loc.includes("thane") ||
+    loc.includes("ahmedabad")
+  ) {
+    return 20;
+  }
+
+  // 3. Tier 2 State Capitals & Fast-Growing Urban Hubs (+15)
+  if (
+    loc.includes("jaipur") ||
+    loc.includes("chandigarh") ||
+    loc.includes("lucknow") ||
+    loc.includes("indore") ||
+    loc.includes("kochi") ||
+    loc.includes("surat") ||
+    loc.includes("bhopal") ||
+    loc.includes("visakhapatnam") ||
+    loc.includes("patna") ||
+    loc.includes("vadodara") ||
+    loc.includes("coimbatore") ||
+    loc.includes("nagpur") ||
+    loc.includes("nashik") ||
+    loc.includes("bhubaneswar") ||
+    loc.includes("varanasi") ||
+    loc.includes("amritsar") ||
+    loc.includes("agra") ||
+    loc.includes("dehradun") ||
+    loc.includes("guwahati") ||
+    loc.includes("raipur") ||
+    loc.includes("panaji") ||
+    loc.includes("goa") ||
+    loc.includes("ranchi") ||
+    loc.includes("mysuru") ||
+    loc.includes("mysore") ||
+    loc.includes("thiruvananthapuram") ||
+    loc.includes("trivandrum")
+  ) {
+    return 15;
+  }
+
+  // 4. Tier 3 Towns, Highways & Suburbs (+10)
+  return 10;
+}
 
 export function calculateSuggestedPrice({
   category = "residential",
@@ -45,8 +137,8 @@ export function calculateSuggestedPrice({
   // 1. Base Category Price
   const basePrice = BASE_CATEGORY_PRICES[category] || 40;
 
-  // 2. Location Adjustment
-  const locationAdjustment = LOCATION_PREMIUMS[locality] ?? LOCATION_PREMIUMS["default"];
+  // 2. Pan-India Location Adjustment
+  const locationAdjustment = getLocationPremium(locality);
 
   // 3. Facility Premium
   let facilityPremium = 0;

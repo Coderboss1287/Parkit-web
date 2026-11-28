@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
@@ -30,6 +31,16 @@ function AppContent() {
     showAIAssistant,
     setShowAIAssistant
   } = useApp();
+
+  const { isPasswordRecovery } = useAuth();
+
+  // If user arrives via a password recovery link, automatically display the auth modal in recovery mode
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      if (setAuthInitialMode) setAuthInitialMode("recovery");
+      setShowAuthModal(true);
+    }
+  }, [isPasswordRecovery, setAuthInitialMode, setShowAuthModal]);
 
   const [hasCompletedIntro, setHasCompletedIntro] = useState(() => {
     try {
@@ -102,8 +113,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <AppContent />
-    </AppProvider>
+    <AuthProvider>
+      <AppProvider>
+        <AppContent />
+      </AppProvider>
+    </AuthProvider>
   );
 }

@@ -17,7 +17,16 @@ Thumbs.db
 .vscode/
 .idea/
 
-# SQLite WAL
+# SQLite WAL & Backups
 *.db-wal
 *.db-shm
+backend/backups/
+*.json.bak
+*.bak
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
 
