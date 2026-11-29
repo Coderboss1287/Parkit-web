@@ -11,6 +11,7 @@ import {
   UserCheck
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { sanitizeText } from "../utils/security";
 
 const QUICK_QUESTIONS = [
   "Is this parking available right now?",
@@ -21,8 +22,18 @@ const QUICK_QUESTIONS = [
 ];
 
 export default function ChatModal({ isOpen, onClose, listing }) {
-  const { messages, sendChatMessage, setBookingListing } = useApp();
+  const {
+    user,
+    isAuthenticated,
+    messages,
+    sendChatMessage,
+    setBookingListing,
+    setShowAuthModal,
+    setAuthInitialMode
+  } = useApp();
   const [inputText, setInputText] = useState("");
+  const [chatError, setChatError] = useState("");
+  const [isSending, setIsSending] = useState(false);
 
   if (!isOpen || !listing) return null;
 
@@ -36,15 +47,36 @@ export default function ChatModal({ isOpen, onClose, listing }) {
     }
   ];
 
+  const handleDispatchMessage = async (rawText) => {
+    setChatError("");
+    if (!isAuthenticated || !user) {
+      if (setAuthInitialMode) setAuthInitialMode("login");
+      if (setShowAuthModal) setShowAuthModal(true);
+      setChatError("Please sign in to send messages to space hosts.");
+      return;
+    }
+
+    const cleaned = sanitizeText(rawText, { maxLength: 500 });
+    if (!cleaned || isSending) return;
+
+    setIsSending(true);
+    try {
+      await sendChatMessage(listing.id, cleaned);
+      setInputText("");
+    } catch (err) {
+      setChatError(err?.message || "Unable to send message right now.");
+    } finally {
+      setIsSending(false);
+    }
+  };
+
   const handleSend = (e) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
-    sendChatMessage(listing.id, inputText);
-    setInputText("");
+    handleDispatchMessage(inputText);
   };
 
   const handleQuickQuestion = (q) => {
-    sendChatMessage(listing.id, q);
+    handleDispatchMessage(q);
   };
 
   return (
@@ -140,18 +172,28 @@ export default function ChatModal({ isOpen, onClose, listing }) {
           </div>
 
           {/* Input & Book Direct CTA */}
-          <div className="p-3 bg-white border-t border-slate-200">
+          <div className="p-3 bg-white border-t border-slate-200 space-y-2">
+            {chatError && (
+              <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                {chatError}
+              </div>
+            )}
             <form onSubmit={handleSend} className="flex items-center gap-2">
               <input
                 type="text"
+                maxLength={500}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ask owner about height, gate, directions..."
+                placeholder={
+                  isAuthenticated && user
+                    ? "Ask owner about height, gate, directions..."
+                    : "Sign in to chat with owner..."
+                }
                 className="flex-1 py-2 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition"
               />
               <button
                 type="submit"
-                disabled={!inputText.trim()}
+                disabled={!inputText.trim() || isSending}
                 className="p-2.5 bg-parkit-royal hover:bg-blue-700 disabled:opacity-40 text-white rounded-xl shadow-sm transition"
               >
                 <Send className="w-4 h-4" />

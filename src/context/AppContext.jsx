@@ -1,9 +1,17 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { INITIAL_SAMPLE_LISTINGS } from "../data/sampleListings";
 import { atlasMaps } from "../services/atlasMapsClient";
+import { authService } from "../services/authService";
 import { supabaseDataService } from "../services/supabaseDataService";
 import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
 import { useAuth } from "./AuthContext";
+import {
+  sanitizeText,
+  sanitizeImageUrl,
+  isValidCoordinate,
+  clampNumber,
+  enforceActionCooldown
+} from "../utils/security";
 
 const AppContext = createContext();
 
@@ -19,30 +27,48 @@ const DEFAULT_BOOKINGS = [];
 
 const DEFAULT_MESSAGES = {};
 
+const STALE_USER_KEYS = [
+  STORAGE_KEYS.USER,
+  "parkit_demo_user",
+  "parkit_user",
+  "demo_user"
+];
+
+function clearStaleLocalUserKeys() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    STALE_USER_KEYS.forEach((key) => window.localStorage.removeItem(key));
+  } catch {}
+}
+
 export function AppProvider({ children }) {
   // Supabase Auth context integration
   const auth = useAuth();
+  const authLoading = Boolean(auth?.loading);
 
-  // Local user state fallback (for offline or initial load)
-  const [localUser, setLocalUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.USER);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  // Explicit unauthenticated default (never auto-login a demo/cached profile on load)
+  const [localUser, setLocalUser] = useState(null);
 
-  // Effective unified user object (prioritizes active Supabase user + PostgreSQL profile)
-  const user = auth?.user
-    ? {
-        id: auth.profile?.id || auth.user.id,
-        name: auth.profile?.full_name || auth.user.user_metadata?.full_name || "PARKIT User",
-        email: auth.profile?.email || auth.user.email,
-        phone: auth.profile?.mobile_number || auth.user.user_metadata?.mobile_number || "",
-        role: auth.profile?.role || auth.user.user_metadata?.role || "driver",
-        createdAt: auth.profile?.created_at || auth.user.created_at
-      }
+  // Unified user object: strictly derived from verified Supabase session when configured
+  const user = auth?.isSupabaseConfigured
+    ? auth?.user
+      ? {
+          id: auth.profile?.id || auth.user.id,
+          name:
+            auth.profile?.full_name ||
+            auth.user.user_metadata?.full_name ||
+            auth.user.email?.split("@")[0] ||
+            "PARKIT User",
+          email: auth.profile?.email || auth.user.email,
+          phone:
+            auth.profile?.mobile_number ||
+            auth.user.user_metadata?.mobile_number ||
+            "",
+          role:
+            auth.profile?.role || auth.user.user_metadata?.role || "driver",
+          createdAt: auth.profile?.created_at || auth.user.created_at
+        }
+      : null
     : localUser;
 
   const setUser = (newUser) => {
@@ -54,9 +80,15 @@ export function AppProvider({ children }) {
     return "landing";
   });
 
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showAuthModal, setShowAuthModalState] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState("signup"); // 'signup' | 'login'
   const [authRedirectMode, setAuthRedirectMode] = useState("purpose_select");
+
+  // Prevent closing AuthModal while user is null (authenticated session required)
+  const setShowAuthModal = (nextOpen) => {
+    if (!nextOpen && !user) return;
+    setShowAuthModalState(Boolean(nextOpen));
+  };
 
   // SVG Wave Page Transition trigger
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -71,34 +103,65 @@ export function AppProvider({ children }) {
     }
   });
 
-  // Bookings state with persistence
-  const [bookings, setBookings] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.BOOKINGS);
-      return saved ? JSON.parse(saved) : DEFAULT_BOOKINGS;
-    } catch {
-      return DEFAULT_BOOKINGS;
-    }
-  });
+  // Bookings & messages start empty until an authenticated session is loaded
+  const [bookings, setBookings] = useState(DEFAULT_BOOKINGS);
 
-  // Chat messages with persistence
-  const [messages, setMessages] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.MESSAGES);
-      return saved ? JSON.parse(saved) : DEFAULT_MESSAGES;
-    } catch {
-      return DEFAULT_MESSAGES;
-    }
-  });
+  const [messages, setMessages] = useState(DEFAULT_MESSAGES);
 
-  // Modals
+  // Modals (protected modals require an authenticated user before opening)
   const [selectedListing, setSelectedListing] = useState(null);
-  const [bookingListing, setBookingListing] = useState(null);
-  const [chatListing, setChatListing] = useState(null);
-  const [callListing, setCallListing] = useState(null);
-  const [showMyBookings, setShowMyBookings] = useState(false);
-  const [showAddListing, setShowAddListing] = useState(false);
+  const [bookingListing, setBookingListingState] = useState(null);
+  const [chatListing, setChatListingState] = useState(null);
+  const [callListing, setCallListingState] = useState(null);
+  const [showMyBookings, setShowMyBookingsState] = useState(false);
+  const [showAddListing, setShowAddListingState] = useState(false);
   const [showAIAssistant, setShowAIAssistant] = useState(false);
+
+  const requireAuthenticatedModal = (mode = "signup", redirectMode = activeMode) => {
+    if (redirectMode) setAuthRedirectMode(redirectMode);
+    setAuthInitialMode(mode);
+    setShowAuthModalState(true);
+  };
+
+  const setBookingListing = (listing) => {
+    if (listing && !user) {
+      requireAuthenticatedModal("signup");
+      return;
+    }
+    setBookingListingState(listing);
+  };
+
+  const setChatListing = (listing) => {
+    if (listing && !user) {
+      requireAuthenticatedModal("signup");
+      return;
+    }
+    setChatListingState(listing);
+  };
+
+  const setCallListing = (listing) => {
+    if (listing && !user) {
+      requireAuthenticatedModal("signup");
+      return;
+    }
+    setCallListingState(listing);
+  };
+
+  const setShowMyBookings = (open) => {
+    if (open && !user) {
+      requireAuthenticatedModal("login");
+      return;
+    }
+    setShowMyBookingsState(Boolean(open));
+  };
+
+  const setShowAddListing = (open) => {
+    if (open && !user) {
+      requireAuthenticatedModal("signup", "give_to_rent");
+      return;
+    }
+    setShowAddListingState(Boolean(open));
+  };
   // User live geolocation state
   const [userLocation, setUserLocation] = useState(null);
 
@@ -157,7 +220,7 @@ export function AppProvider({ children }) {
     return () => {
       isMounted = false;
     };
-  }, [auth?.isSupabaseConfigured]);
+  }, [auth?.isSupabaseConfigured, auth?.user?.id]);
 
   // Fetch persistent chat messages when a chat is opened for a listing
   useEffect(() => {
@@ -191,36 +254,58 @@ export function AppProvider({ children }) {
     };
   }, [chatListing, auth?.isSupabaseConfigured]);
 
-  // Sync to localStorage
+  // Enforce clean unauthenticated state & purge stale demo keys from localStorage
+  const userId = user?.id || null;
   useEffect(() => {
-    if (user) {
-      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.USER);
+    clearStaleLocalUserKeys();
+    if (!authLoading && !userId) {
+      setBookings([]);
+      setMessages({});
+      setBookingListingState(null);
+      setChatListingState(null);
+      setCallListingState(null);
+      setShowMyBookingsState(false);
+      setShowAddListingState(false);
+      try {
+        localStorage.removeItem(STORAGE_KEYS.BOOKINGS);
+        localStorage.removeItem(STORAGE_KEYS.MESSAGES);
+      } catch {}
+      if (activeMode !== "landing") {
+        setActiveMode("landing");
+      }
     }
-  }, [user]);
+  }, [authLoading, userId, activeMode]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.LISTINGS, JSON.stringify(listings));
   }, [listings]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-  }, [bookings]);
+    if (!userId) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
+    } catch {}
+  }, [bookings, userId]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(messages));
-  }, [messages]);
+    if (!userId) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(messages));
+    } catch {}
+  }, [messages, userId]);
 
   // Mode Transition with liquid SVG wave & Route Protection
   const changeMode = (newMode) => {
     if (newMode === activeMode) return;
 
-    // Route Protection: Prevent unauthorized access to Rent It or Give to Rent dashboards
-    if ((newMode === "rent_it" || newMode === "give_to_rent") && !user) {
+    // Route Protection: Prevent unauthorized access to protected views/dashboards
+    if (
+      (newMode === "rent_it" || newMode === "give_to_rent" || newMode === "purpose_select") &&
+      !user
+    ) {
       setAuthRedirectMode(newMode);
       setAuthInitialMode("signup");
-      setShowAuthModal(true);
+      setShowAuthModalState(true);
       return;
     }
 
@@ -246,7 +331,7 @@ export function AppProvider({ children }) {
       });
 
       if (!result.isEmailVerificationRequired) {
-        setShowAuthModal(false);
+        setShowAuthModalState(false);
         changeMode(authRedirectMode || "purpose_select");
       }
       return result;
@@ -269,7 +354,7 @@ export function AppProvider({ children }) {
     };
 
     setLocalUser(sessionUser);
-    setShowAuthModal(false);
+    setShowAuthModalState(false);
     changeMode(authRedirectMode || "purpose_select");
     return { user: sessionUser, message: "Account created successfully!" };
   };
@@ -281,7 +366,7 @@ export function AppProvider({ children }) {
 
     if (auth?.isSupabaseConfigured) {
       const result = await auth.signIn(userData.email, userData.password);
-      setShowAuthModal(false);
+      setShowAuthModalState(false);
       changeMode(authRedirectMode || "purpose_select");
       return result;
     }
@@ -308,9 +393,42 @@ export function AppProvider({ children }) {
     };
 
     setLocalUser(sessionUser);
-    setShowAuthModal(false);
+    setShowAuthModalState(false);
     changeMode(authRedirectMode || "purpose_select");
     return { user: sessionUser };
+  };
+
+  const verifyActiveSession = async () => {
+    if (!user?.id) {
+      setAuthInitialMode("login");
+      setShowAuthModalState(true);
+      throw new Error("Authentication required: Please log in to continue.");
+    }
+    if (auth?.isSupabaseConfigured) {
+      const sessionUser = await authService.getVerifiedSessionUser();
+      if (!sessionUser?.id) {
+        setLocalUser(null);
+        setAuthInitialMode("login");
+        setShowAuthModalState(true);
+        throw new Error("Your session has expired. Please log in again.");
+      }
+      return {
+        ...user,
+        id: sessionUser.id,
+        email: sessionUser.email || user.email
+      };
+    }
+    return user;
+  };
+
+  const isAuthorizedListingOwner = (targetListing, verifiedUser) => {
+    if (!targetListing || !verifiedUser?.id) return false;
+    const isAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
+    return (
+      targetListing.ownerId === verifiedUser.id ||
+      targetListing.owner?.id === verifiedUser.id ||
+      isAdmin
+    );
   };
 
   const logout = async () => {
@@ -318,29 +436,67 @@ export function AppProvider({ children }) {
       await auth.signOut();
     }
     setLocalUser(null);
+    setBookings([]);
+    setMessages({});
+    clearStaleLocalUserKeys();
     try {
-      localStorage.removeItem(STORAGE_KEYS.USER);
+      localStorage.removeItem(STORAGE_KEYS.BOOKINGS);
+      localStorage.removeItem(STORAGE_KEYS.MESSAGES);
     } catch {}
     changeMode("landing");
+    setAuthInitialMode("signup");
+    setShowAuthModalState(true);
   };
 
-  // Add Listing
+  // Add Listing (requires active verified session + sanitization + cooldown)
   const addListing = async (newListingData) => {
+    const verifiedUser = await verifyActiveSession();
+    enforceActionCooldown("add_listing", 3000);
+
     const listingId = "pkt-" + Date.now().toString(36);
     const parsedLat = parseFloat(newListingData.latitude ?? newListingData.lat);
     const parsedLng = parseFloat(newListingData.longitude ?? newListingData.lng);
-    const cleanLat = Number.isFinite(parsedLat) ? Number(parsedLat.toFixed(6)) : 19.0760;
-    const cleanLng = Number.isFinite(parsedLng) ? Number(parsedLng.toFixed(6)) : 72.8777;
+    if (!isValidCoordinate(parsedLat, parsedLng)) {
+      throw new Error("Invalid geographic coordinates provided.");
+    }
+
+    const cleanLat = Number(parsedLat.toFixed(6));
+    const cleanLng = Number(parsedLng.toFixed(6));
     const hexCell = newListingData.hexCell || getGlobalHexSpatialIndex(cleanLat, cleanLng);
+
+    const cleanTitle = sanitizeText(newListingData.title, { maxLength: 100 });
+    const cleanLocality = sanitizeText(newListingData.locality, { maxLength: 120 });
+    const cleanAddress = sanitizeText(newListingData.address || `${cleanLocality}, India`, { maxLength: 200 });
+    if (!cleanTitle || !cleanLocality || !cleanAddress) {
+      throw new Error("Title, locality, and street address are required.");
+    }
+
+    const hourlyPrice = clampNumber(newListingData.hourlyPrice, 20, 5000, 50);
+    const dailyPrice = clampNumber(newListingData.dailyPrice, 150, 25000, hourlyPrice * 8);
+    const monthlyPrice = clampNumber(newListingData.monthlyPrice, 1000, 250000, hourlyPrice * 120);
+    const safeImage = sanitizeImageUrl(newListingData.image);
 
     const localListing = {
       ...newListingData,
       id: listingId,
+      title: cleanTitle,
+      locality: cleanLocality,
+      address: cleanAddress,
+      hourlyPrice,
+      dailyPrice,
+      monthlyPrice,
+      image: safeImage,
+      images: [safeImage],
+      description: sanitizeText(
+        newListingData.description || "Verified parking bay listed by owner on PARKIT marketplace.",
+        { maxLength: 500, allowNewlines: true }
+      ),
       lat: cleanLat,
       lng: cleanLng,
       latitude: cleanLat,
       longitude: cleanLng,
       hexCell,
+      ownerId: verifiedUser.id,
       schedule: {
         ...(newListingData.schedule || {}),
         hexCell
@@ -349,52 +505,47 @@ export function AppProvider({ children }) {
       reviewCount: 1,
       isAvailable: true,
       owner: {
-        id: user?.id || `own-${Date.now()}`,
-        name: user?.name || "Verified Space Host",
+        id: verifiedUser.id,
+        name: sanitizeText(verifiedUser.name || "Verified Space Host", { maxLength: 80 }),
         type: "Verified Owner",
-        phone: user?.phone || "+91 98200 XXXXX",
-        maskedPhone: user?.phone ? `${user.phone.slice(0, 8)}•••••` : "+91 98200 •••••",
+        phone: verifiedUser.phone || "+91 98200 XXXXX",
+        maskedPhone: verifiedUser.phone ? `${verifiedUser.phone.slice(0, 8)}•••••` : "+91 98200 •••••",
         verified: true,
         responseRate: "100%",
         responseTime: "< 5 mins"
       }
     };
 
-    setListings((prev) => [localListing, ...prev]);
-
-    // 1. Prioritize Supabase PostgreSQL if configured
+    // 1. Prioritize Supabase PostgreSQL if configured (fail-safe persistence)
     if (auth?.isSupabaseConfigured) {
-      try {
-        const sbListing = await supabaseDataService.createListing(localListing, user);
-        if (sbListing) {
-          setListings((prev) =>
-            prev.map((item) => (item.id === listingId ? sbListing : item))
-          );
-          return sbListing;
-        }
-      } catch (err) {
-        console.warn("Supabase createListing error:", err);
+      const sbListing = await supabaseDataService.createListing(localListing, verifiedUser);
+      if (sbListing) {
+        setListings((prev) => [sbListing, ...prev]);
+        return sbListing;
       }
     }
 
+    setListings((prev) => [localListing, ...prev]);
+
     // 2. Fallback to atlasMaps backend
     try {
-      const { latitude: _latDup, longitude: _lngDup, hexCell: _hc, ...backendSafeListing } = localListing;
+      const { latitude: _latDup, longitude: _lngDup, hexCell: _hc, ownerId: _oi, ...backendSafeListing } = localListing;
       const createdInDb = await atlasMaps.createListing({
         ...backendSafeListing,
-        hourlyPrice: Number(localListing.hourlyPrice || 50),
-        dailyPrice: Number(localListing.dailyPrice || (localListing.hourlyPrice * 8)),
-        monthlyPrice: Number(localListing.monthlyPrice || (localListing.hourlyPrice * 120)),
+        hourlyPrice,
+        dailyPrice,
+        monthlyPrice,
         lat: cleanLat,
         lng: cleanLng
       });
       if (createdInDb && createdInDb.id) {
         const normalizedDb = {
           ...createdInDb,
-          lat: Number.isFinite(parseFloat(createdInDb.lat)) ? parseFloat(createdInDb.lat) : cleanLat,
-          lng: Number.isFinite(parseFloat(createdInDb.lng)) ? parseFloat(createdInDb.lng) : cleanLng,
-          latitude: Number.isFinite(parseFloat(createdInDb.lat)) ? parseFloat(createdInDb.lat) : cleanLat,
-          longitude: Number.isFinite(parseFloat(createdInDb.lng)) ? parseFloat(createdInDb.lng) : cleanLng,
+          ownerId: verifiedUser.id,
+          lat: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lat) : cleanLat,
+          lng: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lng) : cleanLng,
+          latitude: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lat) : cleanLat,
+          longitude: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lng) : cleanLng,
           hexCell: createdInDb.schedule?.hexCell || hexCell
         };
         setListings((prev) =>
@@ -402,15 +553,20 @@ export function AppProvider({ children }) {
         );
         return normalizedDb;
       }
-    } catch (err) {
-      console.warn("Backend createListing sync deferred:", err);
-    }
+    } catch {}
 
     return localListing;
   };
 
-  // Update Listing
+  // Update Listing (requires verified session & ownership/admin check)
   const updateListing = async (id, updatedFields) => {
+    const verifiedUser = await verifyActiveSession();
+    const target = listings.find((item) => item.id === id);
+    if (!isAuthorizedListingOwner(target, verifiedUser)) {
+      throw new Error("Unauthorized: You can only update your own parking spaces.");
+    }
+
+    const prevListings = listings;
     setListings((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...updatedFields } : item))
     );
@@ -420,19 +576,25 @@ export function AppProvider({ children }) {
         await supabaseDataService.updateListing(id, updatedFields);
         return;
       } catch (err) {
-        console.warn("Supabase updateListing error:", err);
+        setListings(prevListings);
+        throw err;
       }
     }
 
     try {
       await atlasMaps.updateListing(id, updatedFields);
-    } catch (err) {
-      console.warn("Backend updateListing sync deferred:", err);
-    }
+    } catch {}
   };
 
-  // Delete Listing
+  // Delete Listing (requires verified session & ownership/admin check)
   const deleteListing = async (id) => {
+    const verifiedUser = await verifyActiveSession();
+    const target = listings.find((item) => item.id === id);
+    if (!isAuthorizedListingOwner(target, verifiedUser)) {
+      throw new Error("Unauthorized: You can only delete your own parking spaces.");
+    }
+
+    const prevListings = listings;
     setListings((prev) => prev.filter((item) => item.id !== id));
 
     if (auth?.isSupabaseConfigured) {
@@ -440,15 +602,14 @@ export function AppProvider({ children }) {
         await supabaseDataService.deleteListing(id);
         return;
       } catch (err) {
-        console.warn("Supabase deleteListing error:", err);
+        setListings(prevListings);
+        throw err;
       }
     }
 
     try {
       await atlasMaps.deleteListing(id);
-    } catch (err) {
-      console.warn("Backend deleteListing sync deferred:", err);
-    }
+    } catch {}
   };
 
   // Double booking & slot conflict detection
@@ -456,15 +617,15 @@ export function AppProvider({ children }) {
     return bookings.some((b) => {
       if (b.listingId !== listingId || b.status === "cancelled") return false;
       if (b.date !== bookingDate) return false;
-
-      // Check time overlap: (StartA < EndB) and (EndA > StartB)
       return startTime < b.endTime && endTime > b.startTime;
     });
   };
 
-  // Create Booking
+  // Create Booking (requires active verified session + conflict checks + cooldown)
   const createBooking = async (bookingData) => {
-    // 1. Client-side conflict check for instant feedback
+    const verifiedUser = await verifyActiveSession();
+    enforceActionCooldown("create_booking", 2500);
+
     if (
       hasBookingConflict(
         bookingData.listingId,
@@ -480,68 +641,39 @@ export function AppProvider({ children }) {
 
     // 2. Supabase Atomic Concurrency Locking
     if (auth?.isSupabaseConfigured) {
-      try {
-        const sbBooking = await supabaseDataService.createBookingAtomic(bookingData);
-        if (sbBooking && sbBooking.id) {
-          const formatted = {
-            id: sbBooking.id,
-            userEmail: sbBooking.user_email,
-            userName: sbBooking.user_name,
-            listingId: sbBooking.listing_id,
-            listingTitle: sbBooking.listing_title,
-            category: sbBooking.category,
-            address: sbBooking.address,
-            date: sbBooking.date,
-            startTime: sbBooking.start_time,
-            endTime: sbBooking.end_time,
-            durationHours: Number(sbBooking.duration_hours),
-            hourlyRate: Number(sbBooking.hourly_rate),
-            rentalAmount: Number(sbBooking.rental_amount),
-            platformFee: Number(sbBooking.platform_fee),
-            totalAmount: Number(sbBooking.total_amount),
-            ownerEarnings: Number(sbBooking.owner_earnings),
-            status: sbBooking.status,
-            vehicleType: sbBooking.vehicle_type,
-            vehicleNumber: sbBooking.vehicle_number,
-            ownerName: sbBooking.owner_name,
-            ownerPhone: sbBooking.owner_phone,
-            pinCode: sbBooking.pin_code,
-            qrCode: sbBooking.qr_code,
-            bookingCreatedAt: sbBooking.created_at
-          };
-          setBookings((prev) => [formatted, ...prev]);
-          return formatted;
-        }
-      } catch (err) {
-        throw err;
+      const sbBooking = await supabaseDataService.createBookingAtomic(bookingData);
+      if (sbBooking && sbBooking.id) {
+        setBookings((prev) => [sbBooking, ...prev]);
+        return sbBooking;
       }
     }
 
     // 3. Persist to backend database (handles server-side 409 Conflict check)
-    try {
-      const payload = {
-        listingId: bookingData.listingId,
-        listingTitle: bookingData.listingTitle,
-        userEmail: user?.email || bookingData.userEmail || "",
-        userName: user?.name || bookingData.userName || "Customer",
-        category: bookingData.category,
-        address: bookingData.address,
-        date: bookingData.date,
-        startTime: bookingData.startTime,
-        endTime: bookingData.endTime,
-        durationHours: Number(bookingData.durationHours || 1),
-        hourlyRate: Number(bookingData.hourlyRate || 50),
-        rentalAmount: Number(bookingData.rentalAmount || 50),
-        platformFee: Number(bookingData.platformFee || 0),
-        totalAmount: Number(bookingData.totalAmount || 50),
-        ownerEarnings: Number(bookingData.ownerEarnings || 0),
-        vehicleType: bookingData.vehicleType || "four_wheeler",
-        vehicleNumber: bookingData.vehicleNumber,
-        ownerName: bookingData.ownerName,
-        ownerPhone: bookingData.ownerPhone
-      };
+    const sanitizedPayload = {
+      listingId: sanitizeText(bookingData.listingId, { maxLength: 64 }),
+      listingTitle: sanitizeText(bookingData.listingTitle, { maxLength: 100 }),
+      userId: verifiedUser.id,
+      userEmail: verifiedUser.email || "",
+      userName: sanitizeText(verifiedUser.name || "Customer", { maxLength: 80 }),
+      category: sanitizeText(bookingData.category || "commercial", { maxLength: 32 }),
+      address: sanitizeText(bookingData.address || "", { maxLength: 200 }),
+      date: sanitizeText(bookingData.date, { maxLength: 16 }),
+      startTime: sanitizeText(bookingData.startTime, { maxLength: 8 }),
+      endTime: sanitizeText(bookingData.endTime, { maxLength: 8 }),
+      durationHours: clampNumber(bookingData.durationHours, 0.5, 720, 1),
+      hourlyRate: clampNumber(bookingData.hourlyRate, 20, 5000, 50),
+      rentalAmount: clampNumber(bookingData.rentalAmount, 20, 500000, 50),
+      platformFee: clampNumber(bookingData.platformFee, 0, 100000, 0),
+      totalAmount: clampNumber(bookingData.totalAmount, 20, 500000, 50),
+      ownerEarnings: clampNumber(bookingData.ownerEarnings, 0, 500000, 0),
+      vehicleType: sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 }),
+      vehicleNumber: sanitizeText(bookingData.vehicleNumber || "", { maxLength: 15 }),
+      ownerName: sanitizeText(bookingData.ownerName || "Host", { maxLength: 80 }),
+      ownerPhone: sanitizeText(bookingData.ownerPhone || "", { maxLength: 20 })
+    };
 
-      const dbBooking = await atlasMaps.createBooking(payload);
+    try {
+      const dbBooking = await atlasMaps.createBooking(sanitizedPayload);
       if (dbBooking && dbBooking.id) {
         setBookings((prev) => [dbBooking, ...prev]);
         return dbBooking;
@@ -550,12 +682,11 @@ export function AppProvider({ children }) {
       if (err.status === 409 || err.message?.includes("already booked")) {
         throw err;
       }
-      console.warn("Backend createBooking failed, falling back to local booking:", err);
     }
 
     // Offline / fallback creation
     const newBooking = {
-      ...bookingData,
+      ...sanitizedPayload,
       id: "PKT-" + Math.floor(1000 + Math.random() * 9000),
       pinCode: Math.floor(1000 + Math.random() * 9000).toString(),
       status: "confirmed",
@@ -567,8 +698,25 @@ export function AppProvider({ children }) {
     return newBooking;
   };
 
-  // Cancel Booking
+  // Cancel Booking (requires verified session & booking/listing ownership)
   const cancelBooking = async (bookingId) => {
+    const verifiedUser = await verifyActiveSession();
+    const targetBooking = bookings.find((b) => b.id === bookingId);
+    if (!targetBooking) {
+      throw new Error("Booking not found.");
+    }
+
+    const parentListing = listings.find((l) => l.id === targetBooking.listingId);
+    const isOwnerOrBooker =
+      targetBooking.userId === verifiedUser.id ||
+      targetBooking.userEmail?.toLowerCase() === verifiedUser.email?.toLowerCase() ||
+      (parentListing && isAuthorizedListingOwner(parentListing, verifiedUser));
+
+    if (!isOwnerOrBooker) {
+      throw new Error("Unauthorized: You can only cancel your own reservations.");
+    }
+
+    const prevBookings = bookings;
     setBookings((prev) =>
       prev.map((b) => (b.id === bookingId ? { ...b, status: "cancelled" } : b))
     );
@@ -578,27 +726,34 @@ export function AppProvider({ children }) {
         await supabaseDataService.cancelBooking(bookingId);
         return;
       } catch (err) {
-        console.warn("Supabase cancelBooking error:", err);
+        setBookings(prevBookings);
+        throw err;
       }
     }
 
     try {
       await atlasMaps.cancelBooking(bookingId);
-    } catch (err) {
-      console.warn("Backend cancelBooking sync deferred:", err);
-    }
+    } catch {}
   };
 
-  // Send Chat Message
+  // Send Chat Message (requires active session, sanitization & cooldown)
   const sendChatMessage = async (listingId, text) => {
-    if (!text.trim()) return;
+    const verifiedUser = await verifyActiveSession();
+    const cleanText = sanitizeText(text, { maxLength: 500, allowNewlines: true });
+    if (!cleanText) return;
+
+    enforceActionCooldown("send_chat", 800);
 
     const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const targetListing = listings.find((l) => l.id === listingId);
+    const senderRole = targetListing && isAuthorizedListingOwner(targetListing, verifiedUser) ? "owner" : "customer";
+
     const newMsg = {
       id: "msg-" + Date.now(),
-      sender: "customer",
-      senderName: user?.name || "Customer",
-      text,
+      senderId: verifiedUser.id,
+      sender: senderRole,
+      senderName: sanitizeText(verifiedUser.name || "User", { maxLength: 80 }),
+      text: cleanText,
       timestamp: timeStr,
       date: "Today"
     };
@@ -615,29 +770,24 @@ export function AppProvider({ children }) {
       try {
         await supabaseDataService.sendChatMessage({
           listingId,
-          sender: "customer",
-          senderName: user?.name || "Customer",
-          text,
-          timestamp: timeStr,
-          userId: user?.id
+          sender: senderRole,
+          senderName: newMsg.senderName,
+          text: cleanText,
+          timestamp: timeStr
         });
         return;
-      } catch (err) {
-        console.warn("Supabase sendChatMessage error:", err);
-      }
+      } catch {}
     }
 
     try {
       await atlasMaps.sendChatMessage(listingId, {
-        sender: "customer",
-        senderName: user?.name || "Customer",
-        text,
+        sender: senderRole,
+        senderName: newMsg.senderName,
+        text: cleanText,
         timestamp: timeStr,
         date: "Today"
       });
-    } catch (err) {
-      console.warn("Backend chat message send deferred:", err);
-    }
+    } catch {}
   };
 
   return (
@@ -645,6 +795,7 @@ export function AppProvider({ children }) {
       value={{
         user,
         setUser,
+        authLoading,
         isAuthenticated: !!user,
         activeMode,
         setActiveMode,

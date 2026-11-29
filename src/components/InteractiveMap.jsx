@@ -21,6 +21,13 @@ import {
   Activity
 } from "lucide-react";
 import atlasMaps, { ATLAS_MAP_STYLES, ATLAS_TILE_STYLES } from "../services/atlasMapsClient";
+import {
+  escapeHtml,
+  isValidCoordinate,
+  clampNumber,
+  enforceActionCooldown,
+  sanitizeImageUrl
+} from "../utils/security";
 
 export default function InteractiveMap({
   listings,
@@ -106,6 +113,13 @@ export default function InteractiveMap({
     // Click on map -> Reverse Geocode via ATLAS MAPS API
     map.on("click", async (e) => {
       const { lat, lng } = e.latlng;
+      if (!isValidCoordinate(lat, lng)) return;
+      try {
+        enforceActionCooldown("map_reverse_geocode", 700);
+      } catch {
+        setClickedAddress({ lat, lng, text: `${lat.toFixed(4)}, ${lng.toFixed(4)}`, loading: false });
+        return;
+      }
       setClickedAddress({ lat, lng, text: "Reverse geocoding via ATLAS...", loading: true });
       try {
         const rev = await atlasMaps.reverseGeocode(lat, lng);
@@ -191,8 +205,10 @@ export default function InteractiveMap({
     markersLayerRef.current.clearLayers();
 
     listings.forEach((listing) => {
+      if (!isValidCoordinate(listing?.lat, listing?.lng)) return;
       const isSelected = selectedListing?.id === listing.id;
       const isAvailable = listing.isAvailable;
+      const safePrice = escapeHtml(String(clampNumber(listing.hourlyPrice, 0, 100000, 0)));
 
       let pinBg = "bg-gradient-to-r from-parkit-royal to-parkit-sky";
       let pinBorder = "border-white";
@@ -217,7 +233,7 @@ export default function InteractiveMap({
           ${pulseRing}
           <div class="px-2.5 py-1.5 rounded-xl ${pinBg} ${pinBorder} border-2 shadow-xl text-white font-black text-xs flex items-center gap-1.5 whitespace-nowrap">
             ${isSelected ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>' : ""}
-            <span>₹${listing.hourlyPrice}</span>
+            <span>₹${safePrice}</span>
             <span class="text-[9px] font-semibold opacity-90">/hr</span>
           </div>
           <div class="w-2.5 h-2.5 ${pointerColor} rotate-45 mx-auto -mt-1 shadow-sm"></div>
@@ -288,6 +304,17 @@ export default function InteractiveMap({
   // Calculate Route handler
   const handleCalculateRoute = async (targetListing, profile = routeProfile) => {
     const origin = userLocation || searchCoords || { lat: 19.0760, lng: 72.8777 };
+    if (
+      !isValidCoordinate(origin?.lat, origin?.lng) ||
+      !isValidCoordinate(targetListing?.lat, targetListing?.lng)
+    ) {
+      return;
+    }
+    try {
+      enforceActionCooldown("map_route", 800);
+    } catch {
+      return;
+    }
     setIsRouting(true);
     try {
       const res = await atlasMaps.calculateRoute(
@@ -335,6 +362,12 @@ export default function InteractiveMap({
     }
 
     const center = searchCoords || userLocation || { lat: 19.0760, lng: 72.8777 };
+    if (!isValidCoordinate(center?.lat, center?.lng)) return;
+    try {
+      enforceActionCooldown("poi_scan", 2500);
+    } catch {
+      return;
+    }
     setIsScanningPoi(true);
     setNearbyPoiType(category);
     poiLayerRef.current.clearLayers();
@@ -344,12 +377,15 @@ export default function InteractiveMap({
       const isEv = category === "ev_charging_stations";
 
       res.places.forEach((p) => {
+        if (!isValidCoordinate(p?.latitude, p?.longitude)) return;
+        const safeName = escapeHtml(p.name || "Nearby Place");
+        const safeDistance = escapeHtml(String(p.distance_km ?? ""));
         const iconHtml = `
           <div class="px-2 py-1 rounded-xl shadow-lg border border-white text-white font-bold text-[10px] flex items-center gap-1 ${
             isEv ? "bg-purple-600 ring-2 ring-purple-300" : "bg-amber-600 ring-2 ring-amber-300"
           }">
             <span>${isEv ? "⚡" : "⛽"}</span>
-            <span class="truncate max-w-[90px]">${p.name}</span>
+            <span class="truncate max-w-[90px]">${safeName}</span>
           </div>
         `;
         const icon = L.divIcon({
@@ -359,12 +395,12 @@ export default function InteractiveMap({
           iconAnchor: [55, 12]
         });
 
-        const m = L.marker([p.latitude, p.longitude], { icon })
-          .bindTooltip(`<b>${p.name}</b><br/>${p.distance_km} km away`, { direction: "top" })
+        L.marker([p.latitude, p.longitude], { icon })
+          .bindTooltip(`<b>${safeName}</b><br/>${safeDistance} km away`, { direction: "top" })
           .addTo(poiLayerRef.current);
       });
-    } catch (e) {
-      console.error("POI scan error:", e);
+    } catch {
+      // Rate-limit or transient POI lookup failure handled safely
     } finally {
       setIsScanningPoi(false);
     }
@@ -619,7 +655,7 @@ export default function InteractiveMap({
         <div className="absolute bottom-4 left-4 right-4 md:left-6 md:right-auto md:w-96 z-20 bg-white rounded-2xl p-4 shadow-2xl border border-slate-200/90 animate-fadeIn">
           <div className="flex gap-3">
             <img
-              src={selectedListing.image}
+              src={sanitizeImageUrl(selectedListing.image)}
               alt={selectedListing.title}
               className="w-20 h-20 rounded-xl object-cover flex-shrink-0"
             />

@@ -9,6 +9,22 @@ import { authService } from "../services/authService";
 
 const AuthContext = createContext(null);
 
+const STALE_USER_STORAGE_KEYS = [
+  "parkit_user_v1",
+  "parkit_demo_user",
+  "parkit_user",
+  "demo_user"
+];
+
+function clearStaleUserStorage() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    STALE_USER_STORAGE_KEYS.forEach((key) => {
+      window.localStorage.removeItem(key);
+    });
+  } catch {}
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [session, setSession] = useState(null);
@@ -60,6 +76,10 @@ export function AuthProvider({ children }) {
 
     async function initializeAuth() {
       if (!isSupabaseConfigured) {
+        clearStaleUserStorage();
+        setSession(null);
+        setUser(null);
+        setProfile(null);
         setLoading(false);
         return;
       }
@@ -67,14 +87,23 @@ export function AuthProvider({ children }) {
       try {
         const { data: { session: initialSession } } = await supabase.auth.getSession();
         if (isMounted) {
-          setSession(initialSession);
+          setSession(initialSession || null);
           setUser(initialSession?.user || null);
           if (initialSession?.user) {
             await fetchProfile(initialSession.user);
+          } else {
+            setProfile(null);
+            clearStaleUserStorage();
           }
         }
       } catch (err) {
         console.error("[Auth] Initial session check error:", err);
+        if (isMounted) {
+          setSession(null);
+          setUser(null);
+          setProfile(null);
+          clearStaleUserStorage();
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -86,20 +115,29 @@ export function AuthProvider({ children }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, currentSession) => {
       if (!isMounted) return;
 
-      setSession(currentSession);
-      setUser(currentSession?.user || null);
+      const sessionUser = currentSession?.user || null;
+      setSession(currentSession || null);
+      setUser(sessionUser);
 
       if (event === "PASSWORD_RECOVERY") {
         setIsPasswordRecovery(true);
       }
 
-      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
-        if (currentSession?.user) {
-          await fetchProfile(currentSession.user);
+      if (sessionUser) {
+        if (
+          event === "SIGNED_IN" ||
+          event === "INITIAL_SESSION" ||
+          event === "TOKEN_REFRESHED" ||
+          event === "USER_UPDATED"
+        ) {
+          await fetchProfile(sessionUser);
         }
-      } else if (event === "SIGNED_OUT") {
+      } else {
         setProfile(null);
-        setIsPasswordRecovery(false);
+        clearStaleUserStorage();
+        if (event === "SIGNED_OUT") {
+          setIsPasswordRecovery(false);
+        }
       }
     });
 
@@ -130,6 +168,7 @@ export function AuthProvider({ children }) {
 
   const signOut = async () => {
     await authService.signOut();
+    clearStaleUserStorage();
     setUser(null);
     setSession(null);
     setProfile(null);

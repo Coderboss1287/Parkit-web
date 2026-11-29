@@ -17,26 +17,87 @@ import {
 import { useApp } from "../context/AppContext";
 
 export default function MyBookingsModal({ isOpen, onClose }) {
-  const { user, bookings, cancelBooking, setChatListing, listings } = useApp();
+  const {
+    user,
+    isAuthenticated,
+    bookings,
+    cancelBooking,
+    setChatListing,
+    listings,
+    setShowAuthModal,
+    setAuthInitialMode
+  } = useApp();
   const [activeTab, setActiveTab] = useState("all"); // 'all' | 'confirmed' | 'completed' | 'cancelled'
   const [cancellingBookingId, setCancellingBookingId] = useState(null);
+  const [cancelError, setCancelError] = useState("");
 
   if (!isOpen) return null;
 
-  // Filter bookings scoped to the authenticated user
-  const userBookings = user
-    ? bookings.filter((b) => b.userEmail?.toLowerCase() === user.email?.toLowerCase())
-    : bookings;
+  // Filter bookings strictly scoped to the active authenticated user
+  const userBookings =
+    isAuthenticated && user
+      ? bookings.filter(
+        (b) =>
+          (user.id && b.userId === user.id) ||
+          (user.email && b.userEmail?.toLowerCase() === user.email.toLowerCase())
+      )
+      : [];
 
   const filteredBookings = userBookings.filter((b) => {
     if (activeTab === "all") return true;
     return b.status === activeTab;
   });
 
-  const handleConfirmCancel = (id) => {
-    cancelBooking(id);
-    setCancellingBookingId(null);
+  const handleConfirmCancel = async (id) => {
+    setCancelError("");
+    try {
+      await cancelBooking(id);
+      setCancellingBookingId(null);
+    } catch (err) {
+      setCancelError(err?.message || "Unable to cancel booking.");
+    }
   };
+
+  if (!isAuthenticated || !user) {
+    return (
+      <AnimatePresence>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-7 text-center space-y-4"
+          >
+            <div className="flex justify-end">
+              <button
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition cursor-pointer"
+              >
+                <X className="w-4 h-4 text-slate-600" />
+              </button>
+            </div>
+            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-parkit-royal flex items-center justify-center mx-auto">
+              <Calendar className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black text-parkit-dark">Sign In Required</h3>
+            <p className="text-xs text-slate-500">
+              Please sign in to view your parking reservations, entry PIN vouchers, and receipts.
+            </p>
+            <button
+              onClick={() => {
+                onClose();
+                setAuthInitialMode("login");
+                setShowAuthModal(true);
+              }}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-sm font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+            >
+              Sign In to View Bookings
+            </button>
+          </motion.div>
+        </div>
+      </AnimatePresence>
+    );
+  }
 
   return (
     <AnimatePresence>
@@ -78,17 +139,15 @@ export default function MyBookingsModal({ isOpen, onClose }) {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-                  activeTab === tab.id
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${activeTab === tab.id
                     ? "bg-parkit-royal text-white shadow-sm"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                  }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                    activeTab === tab.id ? "bg-white/20 text-white" : "bg-white text-slate-700"
-                  }`}
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === tab.id ? "bg-white/20 text-white" : "bg-white text-slate-700"
+                    }`}
                 >
                   {tab.count}
                 </span>
@@ -98,6 +157,12 @@ export default function MyBookingsModal({ isOpen, onClose }) {
 
           {/* Bookings List */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50">
+            {cancelError && (
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <span>{cancelError}</span>
+              </div>
+            )}
             {filteredBookings.length === 0 ? (
               <div className="py-12 text-center text-slate-400 space-y-2">
                 <Calendar className="w-10 h-10 mx-auto opacity-40 text-slate-400" />

@@ -36,7 +36,15 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
-  const activeBookingsCount = bookings.filter((b) => b.status === "confirmed").length;
+  const activeBookingsCount =
+    isAuthenticated && user
+      ? bookings.filter(
+          (b) =>
+            b.status === "confirmed" &&
+            ((user.id && b.userId === user.id) ||
+              (user.email && b.userEmail?.toLowerCase() === user.email.toLowerCase()))
+        ).length
+      : 0;
 
   const handleSwitchMode = () => {
     if (activeMode === "rent_it") {

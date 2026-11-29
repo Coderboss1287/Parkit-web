@@ -6,19 +6,26 @@
 
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
+import {
+  sanitizeText,
+  sanitizeImageUrl,
+  sanitizeVehiclePlate,
+  isValidCoordinate,
+  clampNumber
+} from "../utils/security";
 
 function normalizeListingRecord(row) {
   if (!row) return null;
-  const lat = Number.isFinite(parseFloat(row.lat)) ? parseFloat(row.lat) : 19.0760;
-  const lng = Number.isFinite(parseFloat(row.lng)) ? parseFloat(row.lng) : 72.8777;
+  const lat = isValidCoordinate(row.lat, row.lng) ? parseFloat(row.lat) : 19.0760;
+  const lng = isValidCoordinate(row.lat, row.lng) ? parseFloat(row.lng) : 72.8777;
   const schedule = row.schedule || {};
 
   return {
     id: row.id,
-    title: row.title,
+    title: sanitizeText(row.title || "", { maxLength: 100 }),
     category: row.category || "commercial",
-    locality: row.locality || "India",
-    address: row.address || "",
+    locality: sanitizeText(row.locality || "India", { maxLength: 120 }),
+    address: sanitizeText(row.address || "", { maxLength: 200 }),
     lat,
     lng,
     latitude: lat,
@@ -40,14 +47,94 @@ function normalizeListingRecord(row) {
     isAvailable: row.is_available !== undefined ? Boolean(row.is_available) : (row.isAvailable !== false),
     rating: Number(row.rating ?? 5.0),
     reviewCount: Number(row.review_count ?? row.reviewCount ?? 0),
-    image: row.image || null,
-    images: row.image ? [row.image] : (row.images || []),
+    image: sanitizeImageUrl(row.image),
+    images: [sanitizeImageUrl(row.image)],
     schedule,
     owner: row.owner || { name: "Verified Host", phone: "+91 98200 •••••", verified: true },
     ownerId: row.owner_id ?? row.ownerId ?? null,
-    description: row.description || "",
+    description: sanitizeText(row.description || "", { maxLength: 500, allowNewlines: true }),
     createdAt: row.created_at ?? row.createdAt ?? null
   };
+}
+
+function normalizeBookingRecord(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id ?? row.userId ?? null,
+    userEmail: row.user_email ?? row.userEmail ?? "",
+    userName: row.user_name ?? row.userName ?? "Customer",
+    listingId: row.listing_id ?? row.listingId,
+    listingTitle: sanitizeText(row.listing_title ?? row.listingTitle ?? "", { maxLength: 100 }),
+    category: row.category || "commercial",
+    address: sanitizeText(row.address || "", { maxLength: 200 }),
+    date: row.date,
+    startTime: row.start_time ?? row.startTime,
+    endTime: row.end_time ?? row.endTime,
+    durationHours: Number(row.duration_hours ?? row.durationHours ?? 1),
+    hourlyRate: Number(row.hourly_rate ?? row.hourlyRate ?? 50),
+    rentalAmount: Number(row.rental_amount ?? row.rentalAmount ?? 50),
+    platformFee: Number(row.platform_fee ?? row.platformFee ?? 0),
+    totalAmount: Number(row.total_amount ?? row.totalAmount ?? 50),
+    ownerEarnings: Number(row.owner_earnings ?? row.ownerEarnings ?? 0),
+    status: row.status || "confirmed",
+    vehicleType: row.vehicle_type ?? row.vehicleType ?? "four_wheeler",
+    vehicleNumber: row.vehicle_number ?? row.vehicleNumber ?? "",
+    ownerName: row.owner_name ?? row.ownerName ?? "Verified Host",
+    ownerPhone: row.owner_phone ?? row.ownerPhone ?? "",
+    pinCode: row.pin_code ?? row.pinCode ?? "",
+    qrCode: row.qr_code ?? row.qrCode ?? "",
+    bookingCreatedAt: row.created_at ?? row.bookingCreatedAt ?? null
+  };
+}
+
+function normalizeMessageRecord(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    listingId: row.listing_id ?? row.listingId,
+    senderId: row.sender_id ?? row.senderId ?? null,
+    sender: row.sender === "owner" ? "owner" : "customer",
+    senderName: sanitizeText(row.sender_name ?? row.senderName ?? "User", { maxLength: 80 }),
+    text: sanitizeText(row.text || "", { maxLength: 500, allowNewlines: true }),
+    timestamp: row.timestamp || "",
+    date: row.message_date ?? row.date ?? "Today"
+  };
+}
+
+async function requireActiveSupabaseUser() {
+  if (!isSupabaseConfigured) {
+    throw new Error("Live cloud database is not configured.");
+  }
+  const { data: { session }, error } = await supabase.auth.getSession();
+  if (error || !session?.user) {
+    throw new Error("Authentication required: Please log in with an active session.");
+  }
+  return session.user;
+}
+
+async function verifyListingOwnershipOrAdmin(listingId, authUserId) {
+  const { data: row, error } = await supabase
+    .from("listings")
+    .select("owner_id")
+    .eq("id", listingId)
+    .maybeSingle();
+
+  if (error || !row) {
+    throw new Error("Parking space not found.");
+  }
+
+  if (row.owner_id === authUserId) return true;
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", authUserId)
+    .maybeSingle();
+
+  if (profile?.role === "admin") return true;
+
+  throw new Error("Access denied: You can only modify or delete your own parking listings.");
 }
 
 export const supabaseDataService = {
@@ -63,45 +150,62 @@ export const supabaseDataService = {
         .order("created_at", { ascending: false });
 
       if (error) {
-        console.warn("[Supabase] Failed to fetch listings:", error.message);
         return null;
       }
-      return Array.isArray(data) ? data.map(normalizeListingRecord) : null;
-    } catch (err) {
-      console.warn("[Supabase] Exception in fetchListings:", err);
+      return Array.isArray(data) ? data.map(normalizeListingRecord).filter(Boolean) : null;
+    } catch {
       return null;
     }
   },
 
   /**
-   * Create new parking space listing
+   * Create new parking space listing (authenticated owner ID verified from JWT session)
    */
-  async createListing(listingData, user) {
+  async createListing(listingData, userProfile) {
     if (!isSupabaseConfigured) return null;
     try {
+      const authUser = await requireActiveSupabaseUser();
+
       const parsedLat = parseFloat(listingData.latitude ?? listingData.lat);
       const parsedLng = parseFloat(listingData.longitude ?? listingData.lng);
-      const cleanLat = Number.isFinite(parsedLat) ? parsedLat : 19.0760;
-      const cleanLng = Number.isFinite(parsedLng) ? parsedLng : 72.8777;
+      if (!isValidCoordinate(parsedLat, parsedLng)) {
+        throw new Error("Invalid coordinates supplied.");
+      }
+
+      const cleanLat = Number(parsedLat.toFixed(6));
+      const cleanLng = Number(parsedLng.toFixed(6));
       const hexCell = listingData.hexCell || getGlobalHexSpatialIndex(cleanLat, cleanLng);
+
+      const cleanTitle = sanitizeText(listingData.title, { maxLength: 100 });
+      const cleanLocality = sanitizeText(listingData.locality, { maxLength: 120 });
+      const cleanAddress = sanitizeText(listingData.address, { maxLength: 200 });
+      if (!cleanTitle || !cleanLocality || !cleanAddress) {
+        throw new Error("Title, locality, and address are required.");
+      }
 
       const scheduleWithSpatial = {
         ...(listingData.schedule || {}),
         hexCell
       };
 
+      const ownerName = sanitizeText(
+        userProfile?.name || authUser.user_metadata?.full_name || "Verified Host",
+        { maxLength: 80 }
+      );
+      const ownerPhone = userProfile?.phone || "+91 98200 •••••";
+
       const payload = {
         id: listingData.id || "pkt-" + Date.now().toString(36),
-        title: listingData.title,
-        category: listingData.category || "commercial",
-        locality: listingData.locality,
-        address: listingData.address,
+        title: cleanTitle,
+        category: sanitizeText(listingData.category || "commercial", { maxLength: 32 }),
+        locality: cleanLocality,
+        address: cleanAddress,
         lat: cleanLat,
         lng: cleanLng,
-        hourly_price: Number(listingData.hourlyPrice || 50),
-        daily_price: listingData.dailyPrice ? Number(listingData.dailyPrice) : null,
-        monthly_price: listingData.monthlyPrice ? Number(listingData.monthlyPrice) : null,
-        vehicle_types: listingData.vehicleTypes || ["four_wheeler", "suv"],
+        hourly_price: clampNumber(listingData.hourlyPrice, 20, 5000, 50),
+        daily_price: listingData.dailyPrice ? clampNumber(listingData.dailyPrice, 150, 25000, 400) : null,
+        monthly_price: listingData.monthlyPrice ? clampNumber(listingData.monthlyPrice, 1000, 250000, 5000) : null,
+        vehicle_types: Array.isArray(listingData.vehicleTypes) ? listingData.vehicleTypes : ["four_wheeler", "suv"],
         is_covered: Boolean(listingData.isCovered),
         has_cctv: Boolean(listingData.hasCCTV),
         has_security: Boolean(listingData.hasSecurity),
@@ -110,15 +214,20 @@ export const supabaseDataService = {
         is_available: true,
         rating: 5.0,
         review_count: 0,
-        image: listingData.image || null,
+        image: sanitizeImageUrl(listingData.image),
         schedule: scheduleWithSpatial,
-        owner: listingData.owner || {
-          name: user?.name || "Verified Host",
-          phone: user?.phone || "+91 98200 •••••",
-          verified: true
+        owner: {
+          id: authUser.id,
+          name: ownerName,
+          type: "Verified Owner",
+          phone: ownerPhone,
+          maskedPhone: ownerPhone ? `${ownerPhone.slice(0, 8)}•••••` : "+91 98200 •••••",
+          verified: true,
+          responseRate: "100%",
+          responseTime: "< 5 mins"
         },
-        owner_id: user?.id || null,
-        description: listingData.description || ""
+        owner_id: authUser.id,
+        description: sanitizeText(listingData.description || "", { maxLength: 500, allowNewlines: true })
       };
 
       const { data, error } = await supabase
@@ -132,24 +241,38 @@ export const supabaseDataService = {
       }
       return normalizeListingRecord(data);
     } catch (err) {
-      console.warn("[Supabase] Exception in createListing:", err);
       throw err;
     }
   },
 
   /**
-   * Update existing parking space listing
+   * Update existing parking space listing (ownership & session verified)
    */
   async updateListing(id, updatedFields) {
     if (!isSupabaseConfigured) return null;
     try {
+      const authUser = await requireActiveSupabaseUser();
+      await verifyListingOwnershipOrAdmin(id, authUser.id);
+
       const formatted = {};
-      if (updatedFields.hourlyPrice !== undefined) formatted.hourly_price = Number(updatedFields.hourlyPrice);
-      if (updatedFields.dailyPrice !== undefined) formatted.daily_price = Number(updatedFields.dailyPrice);
-      if (updatedFields.monthlyPrice !== undefined) formatted.monthly_price = Number(updatedFields.monthlyPrice);
-      if (updatedFields.isAvailable !== undefined) formatted.is_available = Boolean(updatedFields.isAvailable);
-      if (updatedFields.schedule !== undefined) formatted.schedule = updatedFields.schedule;
-      if (updatedFields.description !== undefined) formatted.description = updatedFields.description;
+      if (updatedFields.hourlyPrice !== undefined) {
+        formatted.hourly_price = clampNumber(updatedFields.hourlyPrice, 20, 5000, 50);
+      }
+      if (updatedFields.dailyPrice !== undefined) {
+        formatted.daily_price = clampNumber(updatedFields.dailyPrice, 150, 25000, 400);
+      }
+      if (updatedFields.monthlyPrice !== undefined) {
+        formatted.monthly_price = clampNumber(updatedFields.monthlyPrice, 1000, 250000, 5000);
+      }
+      if (updatedFields.isAvailable !== undefined) {
+        formatted.is_available = Boolean(updatedFields.isAvailable);
+      }
+      if (updatedFields.schedule !== undefined) {
+        formatted.schedule = updatedFields.schedule;
+      }
+      if (updatedFields.description !== undefined) {
+        formatted.description = sanitizeText(updatedFields.description, { maxLength: 500, allowNewlines: true });
+      }
 
       const { data, error } = await supabase
         .from("listings")
@@ -161,110 +284,108 @@ export const supabaseDataService = {
       if (error) throw new Error(error.message);
       return normalizeListingRecord(data);
     } catch (err) {
-      console.warn("[Supabase] Exception in updateListing:", err);
       throw err;
     }
   },
 
   /**
-   * Delete parking space listing
+   * Delete parking space listing (ownership & session verified)
    */
   async deleteListing(id) {
     if (!isSupabaseConfigured) return;
-    try {
-      const { error } = await supabase
-        .from("listings")
-        .delete()
-        .eq("id", id);
+    const authUser = await requireActiveSupabaseUser();
+    await verifyListingOwnershipOrAdmin(id, authUser.id);
 
-      if (error) throw new Error(error.message);
-    } catch (err) {
-      console.warn("[Supabase] Exception in deleteListing:", err);
-      throw err;
-    }
+    const { error } = await supabase
+      .from("listings")
+      .delete()
+      .eq("id", id);
+
+    if (error) throw new Error(error.message);
   },
 
   /**
-   * Fetch all bookings viewable by active user
+   * Fetch bookings viewable by authenticated user
    */
   async fetchBookings() {
     if (!isSupabaseConfigured) return null;
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return null;
+
       const { data, error } = await supabase
         .from("bookings")
         .select("*")
         .order("created_at", { ascending: false });
 
       if (error) {
-        console.warn("[Supabase] Failed to fetch bookings:", error.message);
         return null;
       }
-      return data;
-    } catch (err) {
-      console.warn("[Supabase] Exception in fetchBookings:", err);
+      return Array.isArray(data) ? data.map(normalizeBookingRecord).filter(Boolean) : null;
+    } catch {
       return null;
     }
   },
 
   /**
-   * Transactional atomic booking creation with server-side exclusion locking
+   * Transactional atomic booking creation with active session verification
    */
   async createBookingAtomic(bookingData) {
     if (!isSupabaseConfigured) return null;
-    try {
-      const { data, error } = await supabase.rpc("create_booking_atomic", {
-        p_listing_id: bookingData.listingId,
-        p_date: bookingData.date,
-        p_start_time: bookingData.startTime,
-        p_end_time: bookingData.endTime,
-        p_duration_hours: Number(bookingData.durationHours || 1),
-        p_vehicle_type: bookingData.vehicleType || "four_wheeler",
-        p_vehicle_number: bookingData.vehicleNumber || ""
-      });
+    await requireActiveSupabaseUser();
 
-      if (error) {
-        if (error.message?.includes("Double-booking conflict") || error.code === "23P01") {
-          throw new Error(
-            "Double-booking prevented: This slot is already booked by another driver for this time window. Please pick another time slot."
-          );
-        }
-        throw new Error(error.message || "Failed to confirm parking reservation.");
+    const cleanPlate = sanitizeVehiclePlate(bookingData.vehicleNumber || "");
+    const durationHours = clampNumber(bookingData.durationHours, 0.5, 720, 1);
+
+    const { data, error } = await supabase.rpc("create_booking_atomic", {
+      p_listing_id: sanitizeText(bookingData.listingId, { maxLength: 64 }),
+      p_date: sanitizeText(bookingData.date, { maxLength: 16 }),
+      p_start_time: sanitizeText(bookingData.startTime, { maxLength: 8 }),
+      p_end_time: sanitizeText(bookingData.endTime, { maxLength: 8 }),
+      p_duration_hours: durationHours,
+      p_vehicle_type: sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 }),
+      p_vehicle_number: cleanPlate
+    });
+
+    if (error) {
+      if (error.message?.includes("Double-booking conflict") || error.code === "23P01") {
+        throw new Error(
+          "Double-booking prevented: This slot is already booked by another driver for this time window. Please pick another time slot."
+        );
       }
-
-      return data;
-    } catch (err) {
-      console.warn("[Supabase] createBookingAtomic error:", err);
-      throw err;
+      throw new Error(error.message || "Failed to confirm parking reservation.");
     }
+
+    return normalizeBookingRecord(data);
   },
 
   /**
-   * Cancel an existing booking
+   * Cancel an existing booking (session required)
    */
   async cancelBooking(id) {
-    if (!isSupabaseConfigured) return;
-    try {
-      const { data, error } = await supabase
-        .from("bookings")
-        .update({ status: "cancelled" })
-        .eq("id", id)
-        .select()
-        .single();
+    if (!isSupabaseConfigured) return null;
+    await requireActiveSupabaseUser();
 
-      if (error) throw new Error(error.message);
-      return data;
-    } catch (err) {
-      console.warn("[Supabase] Exception in cancelBooking:", err);
-      throw err;
-    }
+    const { data, error } = await supabase
+      .from("bookings")
+      .update({ status: "cancelled" })
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+    return normalizeBookingRecord(data);
   },
 
   /**
-   * Fetch chat messages for a specific listing
+   * Fetch chat messages for a specific listing (requires active session)
    */
   async fetchMessages(listingId) {
     if (!isSupabaseConfigured || !listingId) return [];
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return [];
+
       const { data, error } = await supabase
         .from("messages")
         .select("*")
@@ -272,47 +393,49 @@ export const supabaseDataService = {
         .order("created_at", { ascending: true });
 
       if (error) {
-        console.warn("[Supabase] Failed to load messages:", error.message);
         return [];
       }
-      return data || [];
-    } catch (err) {
-      console.warn("[Supabase] Exception in fetchMessages:", err);
+      return Array.isArray(data) ? data.map(normalizeMessageRecord).filter(Boolean) : [];
+    } catch {
       return [];
     }
   },
 
   /**
-   * Send a chat message with verified sender identity
+   * Send a chat message with JWT-verified sender identity
    */
-  async sendChatMessage({ listingId, sender, senderName, text, timestamp, userId }) {
+  async sendChatMessage({ listingId, sender, senderName, text, timestamp }) {
     if (!isSupabaseConfigured) return null;
-    try {
-      const payload = {
-        id: "msg-" + Date.now().toString(36) + "-" + Math.random().toString(36).substring(2, 6),
-        listing_id: listingId,
-        sender_id: userId || null,
-        sender: sender === "owner" ? "owner" : "customer",
-        sender_name: senderName || "User",
-        text,
-        timestamp: timestamp || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        message_date: "Today"
-      };
+    const authUser = await requireActiveSupabaseUser();
 
-      const { data, error } = await supabase
-        .from("messages")
-        .insert(payload)
-        .select()
-        .single();
-
-      if (error) throw new Error(error.message);
-      return data;
-    } catch (err) {
-      console.warn("[Supabase] Exception in sendChatMessage:", err);
-      throw err;
+    const cleanText = sanitizeText(text, { maxLength: 500, allowNewlines: true });
+    if (!cleanText) {
+      throw new Error("Message cannot be empty.");
     }
+
+    const payload = {
+      id: "msg-" + Date.now().toString(36) + "-" + Math.random().toString(36).substring(2, 6),
+      listing_id: sanitizeText(listingId, { maxLength: 64 }),
+      sender_id: authUser.id,
+      sender: sender === "owner" ? "owner" : "customer",
+      sender_name: sanitizeText(senderName || authUser.user_metadata?.full_name || "User", { maxLength: 80 }),
+      text: cleanText,
+      timestamp: sanitizeText(
+        timestamp || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        { maxLength: 20 }
+      ),
+      message_date: "Today"
+    };
+
+    const { data, error } = await supabase
+      .from("messages")
+      .insert(payload)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+    return normalizeMessageRecord(data);
   }
 };
 
 export default supabaseDataService;
-

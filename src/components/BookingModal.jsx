@@ -19,10 +19,19 @@ import {
 import { useApp } from "../context/AppContext";
 import { calculateRentalTotals } from "../utils/pricingEngine";
 import { VEHICLE_TYPES } from "../data/categories";
+import { sanitizeVehiclePlate, isValidVehiclePlate, sanitizeText } from "../utils/security";
 import ParkitLogo from "./ParkitLogo";
 
 export default function BookingModal({ isOpen, onClose, listing }) {
-  const { user, createBooking, hasBookingConflict, setShowMyBookings, setShowAuthModal, setAuthInitialMode } = useApp();
+  const {
+    user,
+    isAuthenticated,
+    createBooking,
+    hasBookingConflict,
+    setShowMyBookings,
+    setShowAuthModal,
+    setAuthInitialMode
+  } = useApp();
 
   const [date, setDate] = useState(() => {
     return new Date().toISOString().split("T")[0];
@@ -77,17 +86,23 @@ export default function BookingModal({ isOpen, onClose, listing }) {
 
   const handlePayAndConfirm = async (e) => {
     e.preventDefault();
+    if (paymentStep === "processing") return;
     setConflictError("");
 
-    if (!user) {
+    if (!isAuthenticated || !user) {
       setConflictError("Please sign up or log in to confirm your parking reservation.");
       if (setAuthInitialMode) setAuthInitialMode("signup");
       if (setShowAuthModal) setShowAuthModal(true);
       return;
     }
 
-    if (!vehicleNumber.trim()) {
+    const cleanPlate = sanitizeVehiclePlate(vehicleNumber);
+    if (!cleanPlate) {
       setConflictError("Please enter your vehicle license plate number.");
+      return;
+    }
+    if (!isValidVehiclePlate(cleanPlate)) {
+      setConflictError("Please enter a valid license plate (4-15 letters, numbers, spaces, or hyphens).");
       return;
     }
 
@@ -111,9 +126,9 @@ export default function BookingModal({ isOpen, onClose, listing }) {
     try {
       const booking = await createBooking({
         listingId: listing.id,
-        listingTitle: listing.title,
+        listingTitle: sanitizeText(listing.title, { maxLength: 140 }),
         category: listing.category,
-        address: listing.address,
+        address: sanitizeText(listing.address, { maxLength: 260 }),
         date,
         startTime,
         endTime,
@@ -124,11 +139,11 @@ export default function BookingModal({ isOpen, onClose, listing }) {
         totalAmount: rentalBreakdown.totalPayable,
         ownerEarnings: rentalBreakdown.ownerEarnings,
         vehicleType,
-        vehicleNumber,
+        vehicleNumber: cleanPlate,
         paymentMethod: "pay_at_gate",
         paymentStatus: "pending_at_gate",
-        ownerName: listing.owner.name,
-        ownerPhone: listing.owner.maskedPhone
+        ownerName: listing.owner?.name || "Host",
+        ownerPhone: listing.owner?.maskedPhone || ""
       });
 
       setConfirmedBooking(booking);
@@ -339,8 +354,9 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                     <input
                       type="text"
                       required
+                      maxLength={15}
                       value={vehicleNumber}
-                      onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                      onChange={(e) => setVehicleNumber(sanitizeVehiclePlate(e.target.value))}
                       placeholder="e.g. MH 02 AB 1234"
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 uppercase"
                     />
@@ -436,7 +452,8 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                 {/* Submit Checkout Button */}
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-parkit-green hover:opacity-95 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] flex items-center justify-center gap-2"
+                  disabled={paymentStep === "processing"}
+                  className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-parkit-green hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] flex items-center justify-center gap-2"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>{paymentMethod === "pay_at_gate" ? "Confirm Reservation (Pay at Gate)" : "Proceed to Payment"} • ₹{rentalBreakdown.totalPayable}</span>

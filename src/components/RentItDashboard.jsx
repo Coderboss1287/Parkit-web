@@ -23,6 +23,7 @@ import { PARKING_CATEGORIES, LOCALITIES_MUMBAI, VEHICLE_TYPES } from "../data/ca
 import {
   calculateHaversineDistanceKm
 } from "../utils/hexagonalSearch";
+import { sanitizeText, isValidCoordinate, enforceActionCooldown } from "../utils/security";
 import InteractiveMap from "./InteractiveMap";
 import ParkingCard from "./ParkingCard";
 import ParkingDetailsModal from "./ParkingDetailsModal";
@@ -95,9 +96,8 @@ export default function RentItDashboard() {
         const { latitude, longitude } = pos.coords;
         applyCoordinates({ lat: latitude, lng: longitude }, "📍 My Current Location (GPS)", true);
       },
-      (err) => {
+      () => {
         setIsLocating(false);
-        console.log("Geolocation auto-detect status:", err.message);
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
     );
@@ -185,20 +185,26 @@ export default function RentItDashboard() {
   // ATLAS Geocoder Search Handler
   const handleAtlasSearch = async (e) => {
     if (e) e.preventDefault();
-    if (!atlasSearchQuery.trim()) return;
+    const cleanedQuery = sanitizeText(atlasSearchQuery, { maxLength: 160 });
+    if (!cleanedQuery) return;
+    try {
+      enforceActionCooldown("atlas_manual_search", 600);
+    } catch {
+      return;
+    }
 
     setIsSearchingAtlas(true);
     setShowAtlasDropdown(true);
     try {
-      const results = await atlasMaps.geocodeSearch(atlasSearchQuery, 5);
+      const results = await atlasMaps.geocodeSearch(cleanedQuery, 5);
       setAtlasResults(results);
       if (results.length > 0) {
         // Automatically pin first result if user hit enter
         const top = results[0];
         applyCoordinates({ lat: top.lat, lng: top.lng }, top.name || top.displayName, false);
       }
-    } catch (err) {
-      console.error("ATLAS Search error:", err);
+    } catch {
+      // Transient geocoder lookup errors handled safely
     } finally {
       setIsSearchingAtlas(false);
     }
@@ -215,6 +221,12 @@ export default function RentItDashboard() {
     setSelectedListing(listing);
     setViewMode("split"); // Switch to split so map is visible
     const origin = userLocation || searchCoords || { lat: 19.0760, lng: 72.8777 };
+    if (
+      !isValidCoordinate(origin?.lat, origin?.lng) ||
+      !isValidCoordinate(listing?.lat, listing?.lng)
+    ) {
+      return;
+    }
 
     try {
       const res = await atlasMaps.calculateRoute(
@@ -230,11 +242,12 @@ export default function RentItDashboard() {
         destinationAddress: listing.address,
         targetListing: listing
       });
-    } catch (err) {
-      console.error("ATLAS route calculation error:", err);
-      // Fallback: open external map if completely offline
-      const url = `https://www.google.com/maps/dir/?api=1&destination=${listing.lat},${listing.lng}`;
-      window.open(url, "_blank");
+    } catch {
+      // Fallback: open external map safely without opener leak
+      const safeLat = encodeURIComponent(String(Number(listing.lat)));
+      const safeLng = encodeURIComponent(String(Number(listing.lng)));
+      const url = `https://www.google.com/maps/dir/?api=1&destination=${safeLat},${safeLng}`;
+      window.open(url, "_blank", "noopener,noreferrer");
     }
   };
 
@@ -302,6 +315,7 @@ export default function RentItDashboard() {
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  maxLength={160}
                   value={atlasSearchQuery}
                   onChange={(e) => {
                     setAtlasSearchQuery(e.target.value);

@@ -12,6 +12,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { sanitizeText } from "../utils/security";
 
 const SUGGESTED_AI_PROMPTS = [
   "Find parking near Vashi station for 3 hours",
@@ -30,7 +31,9 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
   if (!isOpen) return null;
 
   const handleRunQuery = (searchPrompt) => {
-    const text = searchPrompt.toLowerCase();
+    const cleaned = sanitizeText(searchPrompt, { maxLength: 160 });
+    if (!cleaned) return;
+    const text = cleaned.toLowerCase();
     setIsThinking(true);
 
     setTimeout(() => {
@@ -192,6 +195,7 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <input
                 type="text"
+                maxLength={160}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Ask e.g. 'Find parking near BKC under ₹80'..."

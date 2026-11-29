@@ -24,34 +24,35 @@ import {
   Layers
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { isSupabaseConfigured } from "../lib/supabase";
 import AddListingModal from "./AddListingModal";
 import ChatModal from "./ChatModal";
 
 export default function GiveToRentDashboard() {
   const {
     user,
+    isAuthenticated,
     listings,
     bookings,
     deleteListing,
     updateListing,
     messages,
     showAddListing,
-    setShowAddListing
+    setShowAddListing,
+    setShowAuthModal,
+    setAuthInitialMode,
+    setAuthRedirectMode
   } = useApp();
 
   const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'spaces' | 'availability' | 'bookings' | 'earnings' | 'messages'
   const [selectedChatListing, setSelectedChatListing] = useState(null);
 
-  const isSuperAdmin = user?.role === "admin";
+  const isSuperAdmin = Boolean(isSupabaseConfigured && isAuthenticated && user?.role === "admin");
   const myListings = isSuperAdmin
     ? listings
-    : listings.filter(
-        (l) =>
-          l.owner?.id === user?.id ||
-          l.owner?.email === user?.email ||
-          l.ownerId === user?.id ||
-          (user?.name && l.owner?.name?.toLowerCase() === user?.name?.toLowerCase())
-      );
+    : isAuthenticated && user?.id
+    ? listings.filter((l) => l.ownerId === user.id || l.owner?.id === user.id)
+    : [];
 
   const myListingIds = new Set(myListings.map((l) => l.id));
   const myBookings = isSuperAdmin
@@ -64,6 +65,33 @@ export default function GiveToRentDashboard() {
   const [blockedTimeEnd, setBlockedTimeEnd] = useState("16:00");
   const [blockedListingId, setBlockedListingId] = useState(myListings[0]?.id || "");
   const [availabilityMessage, setAvailabilityMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  if (!isAuthenticated || !user) {
+    return (
+      <div className="min-h-screen bg-[#F7FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-slate-200 shadow-premium text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-black text-parkit-dark">Host Authentication Required</h2>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Please sign in with an active verified account to view or manage your parking spaces, availability, and host earnings.
+          </p>
+          <button
+            onClick={() => {
+              setAuthInitialMode("login");
+              setAuthRedirectMode("give_to_rent");
+              setShowAuthModal(true);
+            }}
+            className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white text-sm font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+          >
+            Sign In to Host Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Host earnings metrics in INR calculated strictly from authenticated host's real bookings
   const totalHostEarnings = myBookings
@@ -73,36 +101,66 @@ export default function GiveToRentDashboard() {
   const totalBookingsCount = myBookings.filter((b) => b.status !== "cancelled").length;
   const activeSpacesCount = myListings.filter((l) => l.isAvailable).length;
 
-  const handleToggleListing = (id, currentStatus) => {
-    updateListing(id, { isAvailable: !currentStatus });
+  const handleToggleListing = async (id, currentStatus) => {
+    setActionError("");
+    try {
+      await updateListing(id, { isAvailable: !currentStatus });
+    } catch (err) {
+      setActionError(err?.message || "Unable to update listing availability.");
+    }
   };
 
-  const handleBlockSlot = (e) => {
+  const handleDeleteListing = async (id) => {
+    setActionError("");
+    try {
+      await deleteListing(id);
+    } catch (err) {
+      setActionError(err?.message || "Unable to delete this listing.");
+    }
+  };
+
+  const handleBlockSlot = async (e) => {
     e.preventDefault();
+    setActionError("");
     if (!blockedDate || !blockedListingId) return;
 
-    const target = listings.find((l) => l.id === blockedListingId);
-    if (!target) return;
+    const target = myListings.find((l) => l.id === blockedListingId);
+    if (!target) {
+      setActionError("Unauthorized or unknown listing selected.");
+      return;
+    }
 
     const currentBlocked = target.schedule?.blockedDates || [];
     const currentSlots = target.schedule?.blockedSlots || [];
 
     const slotStr = `${blockedTimeStart}-${blockedTimeEnd}`;
-    updateListing(blockedListingId, {
-      schedule: {
-        ...target.schedule,
-        blockedDates: [...new Set([...currentBlocked, blockedDate])],
-        blockedSlots: [...new Set([...currentSlots, slotStr])]
-      }
-    });
+    try {
+      await updateListing(blockedListingId, {
+        schedule: {
+          ...target.schedule,
+          blockedDates: [...new Set([...currentBlocked, blockedDate])],
+          blockedSlots: [...new Set([...currentSlots, slotStr])]
+        }
+      });
 
-    setAvailabilityMessage(`Successfully blocked ${blockedDate} (${slotStr}) for ${target.title}!`);
-    setTimeout(() => setAvailabilityMessage(""), 4000);
-    setBlockedDate("");
+      setAvailabilityMessage(`Successfully blocked ${blockedDate} (${slotStr}) for ${target.title}!`);
+      setTimeout(() => setAvailabilityMessage(""), 4000);
+      setBlockedDate("");
+    } catch (err) {
+      setActionError(err?.message || "Unable to block slot for this listing.");
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#F7FAFC] pb-16">
+      {actionError && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        </div>
+      )}
       {/* Top Banner */}
       <section className="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-800 text-white py-8 px-4 sm:px-6 lg:px-8 shadow-sm">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -382,8 +440,8 @@ export default function GiveToRentDashboard() {
                     </span>
 
                     <button
-                      onClick={() => deleteListing(item.id)}
-                      className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition"
+                      onClick={() => handleDeleteListing(item.id)}
+                      className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition cursor-pointer"
                       title="Delete Space"
                     >
                       <Trash2 className="w-4 h-4" />

@@ -9,23 +9,65 @@
  *                   IUGG Haversine math so PARKIT NEVER breaks.
  */
 
-const DEFAULT_API_URL = import.meta.env.VITE_ATLAS_API_URL || "";
-const DEFAULT_API_KEY = import.meta.env.VITE_ATLAS_API_KEY || "atlas_live_demo_key_9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c";
+import {
+  sanitizeText,
+  isValidCoordinate,
+  isAllowedBackendOrigin
+} from "../utils/security";
+
+const DEFAULT_API_URL = isAllowedBackendOrigin(import.meta.env.VITE_ATLAS_API_URL)
+  ? import.meta.env.VITE_ATLAS_API_URL.trim()
+  : "";
+const DEFAULT_API_KEY =
+  typeof import.meta.env.VITE_ATLAS_API_KEY === "string"
+    ? import.meta.env.VITE_ATLAS_API_KEY.trim()
+    : "";
 
 // Standard IUGG Earth Radius in meters
 const IUGG_EARTH_RADIUS_METERS = 6371008.8;
 
-// OpenStreetMap & Nominatim Fair-Use Cache and Throttling (Policy-compliant: max 1 req/sec)
+// OpenStreetMap & upstream service throttling (Policy-compliant)
 const NOMINATIM_CACHE_PREFIX = "parkit_nominatim_cache_";
-let lastNominatimRequestTime = 0;
+const endpointThrottleMap = new Map();
+
+async function throttleEndpoint(key, minGapMs = 1050) {
+  const now = Date.now();
+  const last = endpointThrottleMap.get(key) || 0;
+  const elapsed = now - last;
+  if (elapsed < minGapMs) {
+    await new Promise((resolve) => setTimeout(resolve, minGapMs - elapsed));
+  }
+  endpointThrottleMap.set(key, Date.now());
+}
 
 async function throttleNominatimRequest() {
-  const now = Date.now();
-  const elapsed = now - lastNominatimRequestTime;
-  if (elapsed < 1050) {
-    await new Promise((resolve) => setTimeout(resolve, 1050 - elapsed));
+  return throttleEndpoint("nominatim", 1050);
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  const onAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onAbort, { once: true });
+    }
   }
-  lastNominatimRequestTime = Date.now();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      referrerPolicy: "strict-origin-when-cross-origin",
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeoutId);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 // Available tile styles (100% Key-Free, Zero-Watermark)
@@ -88,7 +130,7 @@ function saveLocalUserRegistry(users) {
 
 async function hashPasswordWebCrypto(password) {
   if (typeof window === "undefined" || !window.crypto?.subtle) {
-    return "local:" + password;
+    throw new Error("Secure WebCrypto API is unavailable in this browser context.");
   }
   const salt = window.crypto.getRandomValues(new Uint8Array(16));
   const saltHex = Array.from(salt).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -117,9 +159,8 @@ async function hashPasswordWebCrypto(password) {
 }
 
 async function verifyPasswordWebCrypto(plainPassword, storedHash) {
-  if (!storedHash) return false;
-  if (typeof window === "undefined" || !window.crypto?.subtle) {
-    return storedHash === "local:" + plainPassword;
+  if (!storedHash || typeof window === "undefined" || !window.crypto?.subtle) {
+    return false;
   }
   try {
     if (storedHash.includes(":")) {
@@ -244,18 +285,24 @@ function formatIndianLocationParts({ addr = {}, primaryName = "", displayName = 
 
 class AtlasMapsClient {
   constructor(baseUrl = DEFAULT_API_URL, apiKey = DEFAULT_API_KEY) {
-    const overrideUrl = typeof window !== "undefined" 
-      ? (localStorage.getItem("parkit_api_url") || window.__PARKIT_API_URL__) 
-      : null;
-    this.baseUrl = (overrideUrl || baseUrl || "").replace(/\/+$/, "");
-    this.apiKey = apiKey;
+    const validatedUrl = isAllowedBackendOrigin(baseUrl) ? baseUrl.trim().replace(/\/+$/, "") : "";
+    this.baseUrl = validatedUrl;
+    this.apiKey = typeof apiKey === "string" ? apiKey.trim() : "";
     this.backendHealthy = null;
     this.lastHealthCheck = 0;
     this.modeListeners = new Set();
   }
 
+  _getHeaders(extra = {}) {
+    const headers = { Accept: "application/json", ...extra };
+    if (this.apiKey) {
+      headers["X-API-Key"] = this.apiKey;
+    }
+    return headers;
+  }
+
   setApiKey(newKey) {
-    this.apiKey = newKey;
+    this.apiKey = typeof newKey === "string" ? newKey.trim() : "";
   }
 
   onModeChange(listener) {
@@ -340,26 +387,24 @@ class AtlasMapsClient {
    * Geocode Address Search (Backend primary -> Nominatim fallback)
    */
   async geocodeSearch(query, limit = 5, countryCodes = "in") {
-    if (!query || !query.trim()) return [];
+    const cleanInput = sanitizeText(query, { maxLength: 160 });
+    if (!cleanInput) return [];
 
+    const safeLimit = Math.min(10, Math.max(1, Number(limit) || 5));
     const isBackendUp = await this.checkBackendHealth();
     if (isBackendUp) {
       try {
-        const baseOrigin = typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
-        const url = new URL(`${this.baseUrl}/v1/geocode/search`, baseOrigin);
-        url.searchParams.set("q", query);
-        url.searchParams.set("limit", String(limit));
-        if (countryCodes) url.searchParams.set("country_codes", countryCodes);
+        const url = new URL(`${this.baseUrl}/v1/geocode/search`);
+        url.searchParams.set("q", cleanInput);
+        url.searchParams.set("limit", String(safeLimit));
+        if (countryCodes) url.searchParams.set("country_codes", sanitizeText(countryCodes, { maxLength: 8 }));
 
-        const res = await fetch(url.toString(), {
-          headers: {
-            "X-API-Key": this.apiKey,
-            Accept: "application/json"
-          }
+        const res = await fetchWithTimeout(url.toString(), {
+          headers: this._getHeaders()
         });
         if (res.ok) {
           const data = await res.json();
-          return data.map((item) => ({
+          return (Array.isArray(data) ? data : []).map((item) => ({
             placeId: item.place_id,
             name: item.name,
             displayName: item.display_name,
@@ -371,19 +416,17 @@ class AtlasMapsClient {
             source: "ATLAS Gateway"
           }));
         }
-      } catch (e) {
-        console.warn("ATLAS Backend geocode error, falling back to direct adapter:", e);
-      }
+      } catch {}
     }
 
     // Direct Browser Fallback: Nominatim (Throttled & Cached per OSM Fair Use Policy)
-    const cleanQuery = query.trim().toLowerCase();
+    const cleanQuery = cleanInput.toLowerCase();
     const cacheKey = NOMINATIM_CACHE_PREFIX + encodeURIComponent(cleanQuery);
     try {
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
+        if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000 && Array.isArray(parsed.data)) {
           return parsed.data;
         }
       }
@@ -391,18 +434,19 @@ class AtlasMapsClient {
 
     try {
       await throttleNominatimRequest();
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(
-        query
-      )}${countryCodes ? `&countrycodes=${countryCodes}` : ""}`;
-      const res = await fetch(url, {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${safeLimit}&q=${encodeURIComponent(
+        cleanInput
+      )}${countryCodes ? `&countrycodes=${encodeURIComponent(countryCodes)}` : ""}`;
+      const res = await fetchWithTimeout(url, {
         headers: { Accept: "application/json" }
       });
+      if (!res.ok) return [];
       const data = await res.json();
-      const results = (data || []).map((item) => {
+      const results = (Array.isArray(data) ? data : []).map((item) => {
         const addr = item.address || {};
         return {
           placeId: String(item.place_id),
-          name: item.name || (item.display_name ? item.display_name.split(",")[0] : query),
+          name: item.name || (item.display_name ? item.display_name.split(",")[0] : cleanInput),
           displayName: item.display_name,
           lat: parseFloat(item.lat),
           lng: parseFloat(item.lon),
@@ -418,8 +462,7 @@ class AtlasMapsClient {
       } catch {}
 
       return results;
-    } catch (err) {
-      console.error("Geocoding failed completely:", err);
+    } catch {
       return [];
     }
   }
@@ -428,33 +471,36 @@ class AtlasMapsClient {
    * Pan-India Live Autocomplete Search (350ms debounced from UI)
    * Combines Photon (fast POI/landmark search biased to India) &
    * OpenStreetMap Nominatim (countrycodes=in for exact PIN codes & gates),
-   * with localStorage caching, AbortController signal support, and deduplication.
+   * with localStorage caching, AbortController signal support, and rate throttling.
    */
   async autocompleteSearch(query, { limit = 6, signal } = {}) {
-    const cleanQuery = query?.trim();
+    const cleanQuery = sanitizeText(query, { maxLength: 160 });
     if (!cleanQuery || cleanQuery.length < 2) return [];
 
+    const safeLimit = Math.min(10, Math.max(1, Number(limit) || 6));
     const cacheKey = `${NOMINATIM_CACHE_PREFIX}ac_in_${encodeURIComponent(cleanQuery.toLowerCase())}`;
     try {
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000 && Array.isArray(parsed.data)) {
-          return parsed.data.slice(0, limit);
+          return parsed.data.slice(0, safeLimit);
         }
       }
     } catch {}
 
     const isPinCode = /^\d{6}$/.test(cleanQuery);
 
-    // 1. Photon Live India-Biased Search
+    // 1. Photon Live India-Biased Search (throttled at 300ms min spacing)
     const fetchPhoton = async () => {
       try {
+        await throttleEndpoint("photon", 300);
+        if (signal?.aborted) return [];
         const photonQuery = isPinCode ? `${cleanQuery} India` : cleanQuery;
         const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
           photonQuery
-        )}&lat=20.5937&lon=78.9629&limit=${limit}`;
-        const res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+        )}&lat=20.5937&lon=78.9629&limit=${safeLimit}`;
+        const res = await fetchWithTimeout(url, { signal, headers: { Accept: "application/json" } });
         if (!res.ok) return [];
         const data = await res.json();
         const features = Array.isArray(data?.features) ? data.features : [];
@@ -466,12 +512,11 @@ class AtlasMapsClient {
             const lat = parseFloat(coords[1]);
             const props = feat?.properties || {};
 
-            // Keep India-bounded entries
             const inIndia =
               props.countrycode === "IN" ||
               props.country === "India" ||
               isWithinIndiaBounds(lat, lng);
-            if (!inIndia || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            if (!inIndia || !isValidCoordinate(lat, lng)) return null;
 
             const primaryName = props.name || props.street || props.district || props.city || cleanQuery;
             const formatted = formatIndianLocationParts({
@@ -497,30 +542,27 @@ class AtlasMapsClient {
             };
           })
           .filter(Boolean);
-      } catch (err) {
-        if (err?.name !== "AbortError") {
-          console.warn("Photon autocomplete fallback error:", err);
-        }
+      } catch {
         return [];
       }
     };
 
-    // 2. OpenStreetMap Nominatim Search (countrycodes=in, throttled)
+    // 2. OpenStreetMap Nominatim Search (countrycodes=in, throttled 1050ms)
     const fetchNominatim = async () => {
       try {
         await throttleNominatimRequest();
         if (signal?.aborted) return [];
         const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&addressdetails=1&q=${encodeURIComponent(
           cleanQuery
-        )}&limit=${limit}`;
-        const res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+        )}&limit=${safeLimit}`;
+        const res = await fetchWithTimeout(url, { signal, headers: { Accept: "application/json" } });
         if (!res.ok) return [];
         const data = await res.json();
         return (Array.isArray(data) ? data : [])
           .map((item) => {
             const lat = parseFloat(item.lat);
             const lng = parseFloat(item.lon);
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            if (!isValidCoordinate(lat, lng)) return null;
 
             const primaryName = item.name || (item.display_name ? item.display_name.split(",")[0].trim() : cleanQuery);
             const formatted = formatIndianLocationParts({
@@ -547,10 +589,7 @@ class AtlasMapsClient {
             };
           })
           .filter(Boolean);
-      } catch (err) {
-        if (err?.name !== "AbortError") {
-          console.warn("Nominatim autocomplete error:", err);
-        }
+      } catch {
         return [];
       }
     };
@@ -558,7 +597,6 @@ class AtlasMapsClient {
     const [photonResults, nominatimResults] = await Promise.all([fetchPhoton(), fetchNominatim()]);
     if (signal?.aborted) return [];
 
-    // Prioritize Nominatim for 6-digit Indian PIN codes; Photon + Nominatim blended for general queries
     const combined = isPinCode
       ? [...nominatimResults, ...photonResults]
       : [...photonResults, ...nominatimResults];
@@ -575,7 +613,7 @@ class AtlasMapsClient {
       if (!isDup) {
         deduped.push(candidate);
       }
-      if (deduped.length >= limit) break;
+      if (deduped.length >= safeLimit) break;
     }
 
     if (deduped.length > 0) {
@@ -637,53 +675,52 @@ class AtlasMapsClient {
   async getFallbackIpLocation() {
     // 1. Try ipapi.co
     try {
-      const res = await fetch("https://ipapi.co/json/", { headers: { Accept: "application/json" } });
+      await throttleEndpoint("ip_lookup", 2000);
+      const res = await fetchWithTimeout("https://ipapi.co/json/", {
+        headers: { Accept: "application/json" }
+      });
       if (res.ok) {
         const data = await res.json();
-        if (data.latitude && data.longitude) {
-          const lat = parseFloat(data.latitude);
-          const lng = parseFloat(data.longitude);
+        const lat = parseFloat(data.latitude);
+        const lng = parseFloat(data.longitude);
+        if (isValidCoordinate(lat, lng)) {
           return {
             lat: Number(lat.toFixed(6)),
             lng: Number(lng.toFixed(6)),
             accuracy: 5000,
             isApproximate: true,
             isFallbackIp: true,
-            city: data.city || "",
-            state: data.region || "",
-            country: data.country_name || "India",
+            city: sanitizeText(data.city || "", { maxLength: 80 }),
+            state: sanitizeText(data.region || "", { maxLength: 80 }),
+            country: sanitizeText(data.country_name || "India", { maxLength: 60 }),
             source: "Approximate Network IP Geolocation"
           };
         }
       }
-    } catch (e) {
-      console.warn("ipapi.co failed, trying ipwho.is:", e);
-    }
+    } catch {}
 
     // 2. Try ipwho.is
     try {
-      const res = await fetch("https://ipwho.is/");
+      const res = await fetchWithTimeout("https://ipwho.is/");
       if (res.ok) {
         const data = await res.json();
-        if (data.success && data.latitude && data.longitude) {
-          const lat = parseFloat(data.latitude);
-          const lng = parseFloat(data.longitude);
+        const lat = parseFloat(data.latitude);
+        const lng = parseFloat(data.longitude);
+        if (data.success && isValidCoordinate(lat, lng)) {
           return {
             lat: Number(lat.toFixed(6)),
             lng: Number(lng.toFixed(6)),
             accuracy: 6000,
             isApproximate: true,
             isFallbackIp: true,
-            city: data.city || "",
-            state: data.region || "",
-            country: data.country || "India",
+            city: sanitizeText(data.city || "", { maxLength: 80 }),
+            state: sanitizeText(data.region || "", { maxLength: 80 }),
+            country: sanitizeText(data.country || "India", { maxLength: 60 }),
             source: "Approximate Network IP Geolocation"
           };
         }
       }
-    } catch (e) {
-      console.warn("ipwho.is failed:", e);
-    }
+    } catch {}
 
     // Default pan-India fallback
     return {
@@ -706,7 +743,7 @@ class AtlasMapsClient {
   async reverseGeocode(lat, lng) {
     const latNum = parseFloat(lat);
     const lngNum = parseFloat(lng);
-    if (isNaN(latNum) || isNaN(lngNum)) {
+    if (!isValidCoordinate(latNum, lngNum)) {
       return {
         displayName: "Invalid coordinates",
         formattedAddress: "",
@@ -733,12 +770,9 @@ class AtlasMapsClient {
     const isBackendUp = await this.checkBackendHealth();
     if (isBackendUp) {
       try {
-        const url = `${this.baseUrl}/v1/geocode/reverse?lat=${latNum}&lon=${lngNum}`;
-        const res = await fetch(url, {
-          headers: {
-            "X-API-Key": this.apiKey,
-            Accept: "application/json"
-          }
+        const url = `${this.baseUrl}/v1/geocode/reverse?lat=${encodeURIComponent(latNum)}&lon=${encodeURIComponent(lngNum)}`;
+        const res = await fetchWithTimeout(url, {
+          headers: this._getHeaders()
         });
         if (res.ok) {
           const data = await res.json();
@@ -757,16 +791,17 @@ class AtlasMapsClient {
           } catch {}
           return result;
         }
-      } catch (e) {
-        console.warn("ATLAS Backend reverse geocode error, falling back:", e);
-      }
+      } catch {}
     }
 
     // Direct Nominatim Adapter (zoom=18, addressdetails=1, throttled per OSM policy)
     try {
       await throttleNominatimRequest();
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${latNum}&lon=${lngNum}`;
-      const res = await fetch(url, { headers: { Accept: "application/json" } });
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${encodeURIComponent(
+        latNum
+      )}&lon=${encodeURIComponent(lngNum)}`;
+      const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("Nominatim HTTP error");
       const item = await res.json();
 
       const primaryName = item.name || "";
@@ -795,8 +830,7 @@ class AtlasMapsClient {
       } catch {}
 
       return result;
-    } catch (err) {
-      console.warn("Reverse geocode fallback failed:", err);
+    } catch {
       return {
         displayName: `Coordinates: ${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`,
         formattedAddress: `Coordinates: ${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`,
@@ -815,17 +849,21 @@ class AtlasMapsClient {
    * Calculate Road Route (Backend primary -> Project OSRM fallback -> Geodesic corridor)
    */
   async calculateRoute(startLat, startLng, endLat, endLng, profile = "driving") {
+    if (!isValidCoordinate(startLat, startLng) || !isValidCoordinate(endLat, endLng)) {
+      throw new Error("Invalid route coordinates.");
+    }
+
     const straight = this.calculateHaversine(startLat, startLng, endLat, endLng);
+    const safeProfile = ["driving", "walking", "cycling"].includes(profile) ? profile : "driving";
     const isBackendUp = await this.checkBackendHealth();
 
     if (isBackendUp) {
       try {
-        const url = `${this.baseUrl}/v1/route?start_lat=${startLat}&start_lon=${startLng}&end_lat=${endLat}&end_lon=${endLng}&profile=${profile}&steps=true`;
-        const res = await fetch(url, {
-          headers: {
-            "X-API-Key": this.apiKey,
-            Accept: "application/json"
-          }
+        const url = `${this.baseUrl}/v1/route?start_lat=${encodeURIComponent(startLat)}&start_lon=${encodeURIComponent(
+          startLng
+        )}&end_lat=${encodeURIComponent(endLat)}&end_lon=${encodeURIComponent(endLng)}&profile=${safeProfile}&steps=true`;
+        const res = await fetchWithTimeout(url, {
+          headers: this._getHeaders()
         });
         if (res.ok) {
           const data = await res.json();
@@ -843,22 +881,25 @@ class AtlasMapsClient {
             provider: `${data.provider} (via ATLAS Gateway)`
           };
         }
-      } catch (e) {
-        console.warn("ATLAS Backend route error, falling back to direct OSRM:", e);
-      }
+      } catch {}
     }
 
-    // Direct OSRM Fallback
+    // Direct OSRM Fallback (throttled)
     const profileMap = {
       driving: "driving",
       walking: "foot",
       cycling: "bike"
     };
-    const osrmProfile = profileMap[profile] || "driving";
-    const osrmUrl = `https://router.project-osrm.org/route/v1/${osrmProfile}/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson&steps=true`;
+    const osrmProfile = profileMap[safeProfile] || "driving";
+    const osrmUrl = `https://router.project-osrm.org/route/v1/${osrmProfile}/${encodeURIComponent(
+      startLng
+    )},${encodeURIComponent(startLat)};${encodeURIComponent(endLng)},${encodeURIComponent(
+      endLat
+    )}?overview=full&geometries=geojson&steps=true`;
 
     try {
-      const res = await fetch(osrmUrl);
+      await throttleEndpoint("osrm", 500);
+      const res = await fetchWithTimeout(osrmUrl);
       if (res.ok) {
         const data = await res.json();
         if (data.routes && data.routes[0]) {
@@ -870,7 +911,7 @@ class AtlasMapsClient {
           const steps = (r.legs?.[0]?.steps || []).map((st) => {
             const mType = st.maneuver?.type || "continue";
             const mMod = st.maneuver?.modifier || "";
-            const roadName = st.name || "road";
+            const roadName = sanitizeText(st.name || "road", { maxLength: 80 });
             let instruction = `Continue on ${roadName}`;
             if (mType === "depart") instruction = `Head on ${roadName}`;
             else if (mType === "arrive") instruction = "Arrive at destination";
@@ -892,20 +933,18 @@ class AtlasMapsClient {
             durationSeconds: r.duration,
             straightDistanceKm: straight.distanceKm,
             bearingDegrees: straight.initialBearingDegrees,
-            profile,
+            profile: safeProfile,
             leafletCoords: leafletCoords.length > 0 ? leafletCoords : [[startLat, startLng], [endLat, endLng]],
             steps,
             provider: "Direct Project OSRM Engine"
           };
         }
       }
-    } catch (e) {
-      console.warn("Direct OSRM route failed, using geodesic corridor fallback:", e);
-    }
+    } catch {}
 
     // Geodesic corridor fallback
     const estRoadKm = Math.round(straight.distanceKm * 1.25 * 100) / 100;
-    const speedKmh = profile === "driving" ? 35 : profile === "cycling" ? 15 : 4.5;
+    const speedKmh = safeProfile === "driving" ? 35 : safeProfile === "cycling" ? 15 : 4.5;
     const estMins = Math.max(1, Math.round((estRoadKm / speedKmh) * 60));
 
     return {
@@ -915,7 +954,7 @@ class AtlasMapsClient {
       durationSeconds: estMins * 60,
       straightDistanceKm: straight.distanceKm,
       bearingDegrees: straight.initialBearingDegrees,
-      profile,
+      profile: safeProfile,
       leafletCoords: [[startLat, startLng], [endLat, endLng]],
       steps: [
         {
@@ -933,31 +972,36 @@ class AtlasMapsClient {
    * Nearby Places & POIs (Backend primary -> Overpass API fallback)
    */
   async getNearbyPlaces(lat, lng, category = "ev_charging_stations", radius = 2500) {
+    if (!isValidCoordinate(lat, lng)) {
+      return { category, places: [], count: 0, provider: "Invalid coordinates" };
+    }
+
+    const safeRadius = Math.min(5000, Math.max(200, Number(radius) || 2500));
     const isBackendUp = await this.checkBackendHealth();
     if (isBackendUp) {
       try {
-        const url = `${this.baseUrl}/v1/places/nearby?lat=${lat}&lon=${lng}&radius=${radius}&category=${category}&limit=30`;
-        const res = await fetch(url, {
-          headers: {
-            "X-API-Key": this.apiKey,
-            Accept: "application/json"
-          }
+        const url = `${this.baseUrl}/v1/places/nearby?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(
+          lng
+        )}&radius=${safeRadius}&category=${encodeURIComponent(category)}&limit=30`;
+        const res = await fetchWithTimeout(url, {
+          headers: this._getHeaders()
         });
         if (res.ok) {
           const data = await res.json();
           return {
             category: data.category,
-            places: data.places || [],
+            places: (data.places || []).map((p) => ({
+              ...p,
+              name: sanitizeText(p.name || "POI", { maxLength: 100 })
+            })),
             count: data.count || 0,
             provider: `${data.provider} (via ATLAS Gateway)`
           };
         }
-      } catch (e) {
-        console.warn("ATLAS Backend places error, falling back to direct Overpass API:", e);
-      }
+      } catch {}
     }
 
-    // Direct Browser Fallback: Overpass API
+    // Direct Browser Fallback: Overpass API (throttled 2000ms)
     const categoryTagMap = {
       ev_charging_stations: 'node["amenity"="charging_station"]',
       fuel_stations: 'node["amenity"="fuel"]',
@@ -966,14 +1010,18 @@ class AtlasMapsClient {
       hospitals: 'node["amenity"="hospital"]'
     };
     const tag = categoryTagMap[category] || 'node["amenity"="charging_station"]';
-    const overpassQl = `[out:json][timeout:8];(${tag}(around:${radius},${lat},${lng}););out center 25;`;
+    const safeLat = parseFloat(lat);
+    const safeLng = parseFloat(lng);
+    const overpassQl = `[out:json][timeout:8];(${tag}(around:${safeRadius},${safeLat},${safeLng}););out center 25;`;
 
     try {
-      const res = await fetch("https://overpass-api.de/api/interpreter", {
+      await throttleEndpoint("overpass", 2000);
+      const res = await fetchWithTimeout("https://overpass-api.de/api/interpreter", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: "data=" + encodeURIComponent(overpassQl)
       });
+      if (!res.ok) return { category, places: [], count: 0, provider: "Unavailable" };
       const data = await res.json();
       const elements = data.elements || [];
 
@@ -981,10 +1029,11 @@ class AtlasMapsClient {
         .map((el) => {
           const pLat = el.lat || el.center?.lat;
           const pLng = el.lon || el.center?.lon;
-          if (!pLat || !pLng) return null;
-          const dist = this.calculateHaversine(lat, lng, pLat, pLng);
+          if (!isValidCoordinate(pLat, pLng)) return null;
+          const dist = this.calculateHaversine(safeLat, safeLng, pLat, pLng);
           const tags = el.tags || {};
-          const name = tags.name || tags.operator || tags.brand || `${category.replace(/_/g, " ")} #${el.id}`;
+          const rawName = tags.name || tags.operator || tags.brand || `${category.replace(/_/g, " ")} #${el.id}`;
+          const name = sanitizeText(rawName, { maxLength: 100 });
 
           return {
             id: `osm_${el.id}`,
@@ -1006,8 +1055,7 @@ class AtlasMapsClient {
         count: places.length,
         provider: "Direct Overpass API Adapter"
       };
-    } catch (err) {
-      console.warn("Direct Overpass API failed:", err);
+    } catch {
       return { category, places: [], count: 0, provider: "Unavailable" };
     }
   }
@@ -1016,9 +1064,10 @@ class AtlasMapsClient {
    * Get Developer Usage Stats
    */
   async getAccountUsage() {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/account/usage`, {
-        headers: { "X-API-Key": this.apiKey }
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/account/usage`, {
+        headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
     } catch {}
@@ -1033,14 +1082,14 @@ class AtlasMapsClient {
    * Register new user (Hybrid Dual-Engine: Cloud FastAPI Database + WebCrypto Fallback)
    */
   async signupUser(userData) {
-    const email = userData.email?.trim().toLowerCase();
-    const name = userData.name?.trim();
-    const phone = userData.phone?.trim() || null;
+    const email = sanitizeText(userData.email, { maxLength: 254 }).toLowerCase();
+    const name = sanitizeText(userData.name, { maxLength: 80 });
+    const phone = userData.phone ? sanitizeText(userData.phone, { maxLength: 20 }) : null;
     const password = userData.password;
     const confirmPassword = userData.confirmPassword;
+    const safeRole = userData.role === "owner" ? "owner" : "driver";
 
-    // 1. Client-side input validation
-    if (!name) {
+    if (!name || name.length < 2) {
       const err = new Error("Please enter your full name.");
       err.status = 400;
       throw err;
@@ -1050,8 +1099,8 @@ class AtlasMapsClient {
       err.status = 400;
       throw err;
     }
-    if (!password || password.length < 6) {
-      const err = new Error("Password must be at least 6 characters long.");
+    if (!password || typeof password !== "string" || password.length < 6 || password.length > 128) {
+      const err = new Error("Password must be between 6 and 128 characters.");
       err.status = 400;
       throw err;
     }
@@ -1061,25 +1110,17 @@ class AtlasMapsClient {
       throw err;
     }
 
-    // 2. Mode 1: If cloud backend is configured, attempt real backend first
-    const isCloudConfigured = Boolean(
-      this.baseUrl &&
-      !this.baseUrl.includes("github.io") &&
-      (this.baseUrl.startsWith("http://") || this.baseUrl.startsWith("https://"))
-    );
+    const isCloudConfigured = Boolean(this.baseUrl && isAllowedBackendOrigin(this.baseUrl));
     if (isCloudConfigured) {
       try {
-        const res = await fetch(`${this.baseUrl}/v1/parkit/auth/signup`, {
+        const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/auth/signup`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-API-Key": this.apiKey
-          },
+          headers: this._getHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             name,
             email,
             phone,
-            role: userData.role || "all",
+            role: safeRole,
             password,
             confirmPassword
           })
@@ -1108,11 +1149,10 @@ class AtlasMapsClient {
         }
       } catch (err) {
         if (err.status === 400 || err.status === 409) throw err;
-        // Continue to resilient cryptographic vault on network/405 error
       }
     }
 
-    // 3. Mode 2: Resilient Client-Side Cryptographic Registration (Active on GitHub Pages or Offline)
+    // Local cryptographic fallback when no backend or Supabase configured
     const registry = getLocalUserRegistry();
     const existing = registry.find((u) => u.email?.toLowerCase() === email);
     if (existing) {
@@ -1127,7 +1167,7 @@ class AtlasMapsClient {
       name,
       email,
       phone,
-      role: userData.role || "all",
+      role: safeRole,
       password_hash: saltedHash,
       createdAt: new Date().toISOString(),
       lastLoginAt: new Date().toISOString()
@@ -1153,7 +1193,7 @@ class AtlasMapsClient {
       return this.signupUser(userData);
     }
 
-    const email = userData.email?.trim().toLowerCase();
+    const email = sanitizeText(userData.email, { maxLength: 254 }).toLowerCase();
     const password = userData.password;
 
     if (!email) {
@@ -1161,26 +1201,18 @@ class AtlasMapsClient {
       err.status = 400;
       throw err;
     }
-    if (!password) {
+    if (!password || typeof password !== "string" || password.length > 128) {
       const err = new Error("Password is required to log in.");
       err.status = 400;
       throw err;
     }
 
-    // 1. Mode 1: Try cloud backend if configured
-    const isCloudConfigured = Boolean(
-      this.baseUrl &&
-      !this.baseUrl.includes("github.io") &&
-      (this.baseUrl.startsWith("http://") || this.baseUrl.startsWith("https://"))
-    );
+    const isCloudConfigured = Boolean(this.baseUrl && isAllowedBackendOrigin(this.baseUrl));
     if (isCloudConfigured) {
       try {
-        const res = await fetch(`${this.baseUrl}/v1/parkit/auth/login`, {
+        const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/auth/login`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-API-Key": this.apiKey
-          },
+          headers: this._getHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ email, password, authMode: "login" })
         });
 
@@ -1204,11 +1236,9 @@ class AtlasMapsClient {
         }
       } catch (err) {
         if (err.status === 401 || err.status === 400) throw err;
-        // Continue to resilient cryptographic vault on network/405 error
       }
     }
 
-    // 2. Mode 2: Resilient Client-Side Cryptographic Login (Active on GitHub Pages or Offline)
     const registry = getLocalUserRegistry();
     const foundUser = registry.find((u) => u.email?.toLowerCase() === email);
 
@@ -1233,7 +1263,7 @@ class AtlasMapsClient {
       name: foundUser.name,
       email: foundUser.email,
       phone: foundUser.phone,
-      role: foundUser.role || "all"
+      role: foundUser.role === "owner" ? "owner" : "driver"
     };
   }
 
@@ -1241,18 +1271,17 @@ class AtlasMapsClient {
    * Fetch all listings from persistent database
    */
   async fetchListings(category = null, locality = null) {
+    if (!this.baseUrl) return null;
     try {
       const params = new URLSearchParams();
       if (category && category !== "all") params.append("category", category);
       if (locality && locality !== "all") params.append("locality", locality);
       const url = `${this.baseUrl}/v1/parkit/listings${params.toString() ? "?" + params.toString() : ""}`;
-      const res = await fetch(url, {
-        headers: { "X-API-Key": this.apiKey }
+      const res = await fetchWithTimeout(url, {
+        headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend listings unavailable, using offline fallback:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1260,19 +1289,15 @@ class AtlasMapsClient {
    * Insert new listing into database
    */
   async createListing(listingData) {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/listings`, {
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/listings`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": this.apiKey
-        },
+        headers: this._getHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(listingData)
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend createListing failed, using offline fallback:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1280,19 +1305,16 @@ class AtlasMapsClient {
    * Update listing availability/pricing in database
    */
   async updateListing(listingId, updatedFields) {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/listings/${listingId}`, {
+      const safeId = encodeURIComponent(listingId);
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/listings/${safeId}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": this.apiKey
-        },
+        headers: this._getHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(updatedFields)
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend updateListing failed:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1300,15 +1322,15 @@ class AtlasMapsClient {
    * Delete listing from database
    */
   async deleteListing(listingId) {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/listings/${listingId}`, {
+      const safeId = encodeURIComponent(listingId);
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/listings/${safeId}`, {
         method: "DELETE",
-        headers: { "X-API-Key": this.apiKey }
+        headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend deleteListing failed:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1316,17 +1338,16 @@ class AtlasMapsClient {
    * Fetch all bookings from database
    */
   async fetchBookings(userEmail = null) {
+    if (!this.baseUrl) return null;
     try {
       const url = userEmail
         ? `${this.baseUrl}/v1/parkit/bookings?user_email=${encodeURIComponent(userEmail)}`
         : `${this.baseUrl}/v1/parkit/bookings`;
-      const res = await fetch(url, {
-        headers: { "X-API-Key": this.apiKey }
+      const res = await fetchWithTimeout(url, {
+        headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend fetchBookings failed:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1334,12 +1355,10 @@ class AtlasMapsClient {
    * Create booking in database (handles 409 Conflict)
    */
   async createBooking(bookingData) {
-    const res = await fetch(`${this.baseUrl}/v1/parkit/bookings`, {
+    if (!this.baseUrl) return null;
+    const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/bookings`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-API-Key": this.apiKey
-      },
+      headers: this._getHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(bookingData)
     });
 
@@ -1363,15 +1382,15 @@ class AtlasMapsClient {
    * Cancel booking in database
    */
   async cancelBooking(bookingId) {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/bookings/${bookingId}/cancel`, {
+      const safeId = encodeURIComponent(bookingId);
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/bookings/${safeId}/cancel`, {
         method: "PATCH",
-        headers: { "X-API-Key": this.apiKey }
+        headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend cancelBooking failed:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1379,14 +1398,14 @@ class AtlasMapsClient {
    * Fetch messages for a listing
    */
   async fetchMessages(listingId) {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/messages/${listingId}`, {
-        headers: { "X-API-Key": this.apiKey }
+      const safeId = encodeURIComponent(listingId);
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/messages/${safeId}`, {
+        headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend fetchMessages failed:", err);
-    }
+    } catch {}
     return null;
   }
 
@@ -1394,19 +1413,16 @@ class AtlasMapsClient {
    * Post a message for a listing
    */
   async sendChatMessage(listingId, messageData) {
+    if (!this.baseUrl) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/v1/parkit/messages/${listingId}`, {
+      const safeId = encodeURIComponent(listingId);
+      const res = await fetchWithTimeout(`${this.baseUrl}/v1/parkit/messages/${safeId}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": this.apiKey
-        },
+        headers: this._getHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(messageData)
       });
       if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Backend sendChatMessage failed:", err);
-    }
+    } catch {}
     return null;
   }
 }

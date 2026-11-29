@@ -22,6 +22,12 @@ import {
 import { calculateSuggestedPrice } from "../utils/pricingEngine";
 import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
 import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
+import {
+  sanitizeText,
+  isValidCoordinate,
+  clampNumber,
+  sanitizeImageUrl
+} from "../utils/security";
 
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -92,7 +98,10 @@ function GeocodeDropdown({
 }
 
 export default function AddListingModal({ isOpen, onClose }) {
-  const { addListing } = useApp();
+  const { addListing, user, isAuthenticated, setShowAuthModal, setAuthInitialMode } = useApp();
+
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [isAutoLocating, setIsAutoLocating] = useState(false);
   const [autoLocateStatus, setAutoLocateStatus] = useState("");
@@ -555,50 +564,89 @@ export default function AddListingModal({ isOpen, onClose }) {
   };
 
   // Final Form Submission: clean float coordinates & hexagonal spatial indexing synced directly
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setSubmitError("");
+
+    if (!isAuthenticated || !user) {
+      setSubmitError("Please sign in with an authenticated account to list a parking space.");
+      if (setAuthInitialMode) setAuthInitialMode("login");
+      if (setShowAuthModal) setShowAuthModal(true);
+      return;
+    }
+
+    const cleanTitle = sanitizeText(formData.title, { maxLength: 120 });
+    const cleanLocality = sanitizeText(formData.locality, { maxLength: 140 });
+    const cleanAddress = sanitizeText(formData.address, { maxLength: 240 }) || `${cleanLocality}, India`;
+    const cleanDescription =
+      sanitizeText(formData.description, { maxLength: 600, allowNewlines: true }) ||
+      "Verified parking bay listed by owner on PARKIT marketplace.";
+
+    if (cleanTitle.length < 3) {
+      setSubmitError("Parking space title must be at least 3 characters.");
+      return;
+    }
+    if (cleanLocality.length < 2) {
+      setSubmitError("Please enter a valid city or locality.");
+      return;
+    }
 
     const parsedLat = parseFloat(formData.lat);
     const parsedLng = parseFloat(formData.lng);
-    const exactLat = Number.isFinite(parsedLat) ? Number(parsedLat.toFixed(6)) : 19.0657;
-    const exactLng = Number.isFinite(parsedLng) ? Number(parsedLng.toFixed(6)) : 72.8687;
+    if (!isValidCoordinate(parsedLat, parsedLng)) {
+      setSubmitError("Invalid map coordinates. Latitude must be -90..90 and Longitude -180..180.");
+      return;
+    }
+    const exactLat = Number(parsedLat.toFixed(6));
+    const exactLng = Number(parsedLng.toFixed(6));
 
     // Index into PARKIT Hexagonal Spatial Grid without any random offset
     const hexCell = getGlobalHexSpatialIndex(exactLat, exactLng);
+    const safeHourly = clampNumber(formData.hourlyPrice, 20, 50000, 50);
+    const safeDaily = clampNumber(formData.dailyPrice, 150, 500000, safeHourly * 8);
+    const safeMonthly = clampNumber(formData.monthlyPrice, 1000, 5000000, safeHourly * 120);
+    const safeImage = sanitizeImageUrl(formData.image);
 
-    addListing({
-      title: formData.title,
-      category: formData.category,
-      locality: formData.locality,
-      address: formData.address || `${formData.locality}, India`,
-      lat: exactLat,
-      lng: exactLng,
-      latitude: exactLat,
-      longitude: exactLng,
-      hexCell,
-      hourlyPrice: Number(formData.hourlyPrice),
-      dailyPrice: Number(formData.dailyPrice),
-      monthlyPrice: Number(formData.monthlyPrice),
-      vehicleTypes: formData.vehicleTypes,
-      isCovered: formData.isCovered,
-      hasCCTV: formData.hasCCTV,
-      hasSecurity: formData.hasSecurity,
-      hasEVCharging: formData.hasEVCharging,
-      hasValet: formData.hasValet,
-      image: formData.image,
-      images: [formData.image],
-      schedule: {
-        openTime: formData.openTime,
-        closeTime: formData.closeTime,
-        recurringDays: formData.recurringDays,
-        blockedDates: [],
-        blockedSlots: [],
-        hexCell
-      },
-      description: formData.description || "Verified parking bay listed by owner on PARKIT marketplace."
-    });
-
-    onClose();
+    setIsSubmitting(true);
+    try {
+      await addListing({
+        title: cleanTitle,
+        category: formData.category,
+        locality: cleanLocality,
+        address: cleanAddress,
+        lat: exactLat,
+        lng: exactLng,
+        latitude: exactLat,
+        longitude: exactLng,
+        hexCell,
+        hourlyPrice: safeHourly,
+        dailyPrice: safeDaily,
+        monthlyPrice: safeMonthly,
+        vehicleTypes: formData.vehicleTypes,
+        isCovered: formData.isCovered,
+        hasCCTV: formData.hasCCTV,
+        hasSecurity: formData.hasSecurity,
+        hasEVCharging: formData.hasEVCharging,
+        hasValet: formData.hasValet,
+        image: safeImage,
+        images: [safeImage],
+        schedule: {
+          openTime: formData.openTime,
+          closeTime: formData.closeTime,
+          recurringDays: formData.recurringDays,
+          blockedDates: [],
+          blockedSlots: [],
+          hexCell
+        },
+        description: cleanDescription
+      });
+      onClose();
+    } catch (err) {
+      setSubmitError(err?.message || "Failed to publish listing. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -630,7 +678,35 @@ export default function AddListingModal({ isOpen, onClose }) {
             </button>
           </div>
 
+          {!isAuthenticated || !user ? (
+            <div className="p-8 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
+                <Building2 className="w-7 h-7" />
+              </div>
+              <h4 className="text-lg font-black text-parkit-dark">Sign In Required</h4>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                Please sign in with your verified account before publishing a parking space listing.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (setAuthInitialMode) setAuthInitialMode("login");
+                  if (setShowAuthModal) setShowAuthModal(true);
+                }}
+                className="w-full max-w-xs py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-parkit-green text-white text-sm font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+              >
+                Sign In to Continue
+              </button>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5">
+            {submitError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
             {/* Title & Category */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -640,6 +716,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                 <input
                   type="text"
                   required
+                  maxLength={120}
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                   placeholder="e.g. Society Covered Bay / Office Plot"
@@ -676,6 +753,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                   <input
                     type="text"
                     required
+                    maxLength={140}
                     value={formData.locality}
                     onFocus={() => {
                       setActiveAutocompleteField("locality");
@@ -728,6 +806,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                     ref={addressInputRef}
                     type="text"
                     required
+                    maxLength={240}
                     value={formData.address}
                     onFocus={() => {
                       if (formData.address.trim().length >= 2) {
@@ -775,6 +854,8 @@ export default function AddListingModal({ isOpen, onClose }) {
                   <input
                     type="number"
                     step="any"
+                    min="-90"
+                    max="90"
                     required
                     value={formData.lat}
                     onChange={(e) => handleCoordinateInputChange("lat", e.target.value)}
@@ -788,6 +869,8 @@ export default function AddListingModal({ isOpen, onClose }) {
                   <input
                     type="number"
                     step="any"
+                    min="-180"
+                    max="180"
                     required
                     value={formData.lng}
                     onChange={(e) => handleCoordinateInputChange("lng", e.target.value)}
@@ -887,6 +970,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                   type="number"
                   required
                   min="20"
+                  max="50000"
                   value={formData.hourlyPrice}
                   onChange={(e) => setFormData({ ...formData, hourlyPrice: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
@@ -900,6 +984,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                 <input
                   type="number"
                   min="150"
+                  max="500000"
                   value={formData.dailyPrice}
                   onChange={(e) => setFormData({ ...formData, dailyPrice: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
@@ -913,6 +998,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                 <input
                   type="number"
                   min="1000"
+                  max="5000000"
                   value={formData.monthlyPrice}
                   onChange={(e) => setFormData({ ...formData, monthlyPrice: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
@@ -1028,6 +1114,7 @@ export default function AddListingModal({ isOpen, onClose }) {
               </label>
               <textarea
                 rows={2}
+                maxLength={600}
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 placeholder="Mention gate number, height clearance, guard phone or security directions..."
@@ -1039,13 +1126,15 @@ export default function AddListingModal({ isOpen, onClose }) {
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-parkit-green hover:opacity-95 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] flex items-center justify-center gap-2"
+                disabled={isSubmitting}
+                className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-parkit-green hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] flex items-center justify-center gap-2"
               >
                 <CheckCircle className="w-4 h-4" />
-                <span>Publish Parking Space to Marketplace</span>
+                <span>{isSubmitting ? "Publishing..." : "Publish Parking Space to Marketplace"}</span>
               </button>
             </div>
           </form>
+          )}
         </motion.div>
       </div>
     </AnimatePresence>

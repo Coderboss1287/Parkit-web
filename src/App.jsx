@@ -17,7 +17,7 @@ import ParkitAIModal from "./components/ParkitAIModal";
 function AppContent() {
   const {
     user,
-    isAuthenticated,
+    authLoading,
     activeMode,
     changeMode,
     isTransitioning,
@@ -34,14 +34,6 @@ function AppContent() {
 
   const { isPasswordRecovery } = useAuth();
 
-  // If user arrives via a password recovery link, automatically display the auth modal in recovery mode
-  useEffect(() => {
-    if (isPasswordRecovery) {
-      if (setAuthInitialMode) setAuthInitialMode("recovery");
-      setShowAuthModal(true);
-    }
-  }, [isPasswordRecovery, setAuthInitialMode, setShowAuthModal]);
-
   const [hasCompletedIntro, setHasCompletedIntro] = useState(() => {
     try {
       return sessionStorage.getItem("parkit_intro_done") === "true";
@@ -50,18 +42,46 @@ function AppContent() {
     }
   });
 
+  // Enforce mandatory sign-up / sign-in once authLoading settles and user is null
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      if (setAuthInitialMode) setAuthInitialMode("recovery");
+      setShowAuthModal(true);
+      return;
+    }
+
+    if (!authLoading && !user && hasCompletedIntro) {
+      if (!showAuthModal) {
+        if (setAuthInitialMode) setAuthInitialMode("signup");
+        setShowAuthModal(true);
+      }
+    } else if (user && showAuthModal && !isPasswordRecovery) {
+      setShowAuthModal(false);
+    }
+  }, [
+    isPasswordRecovery,
+    authLoading,
+    user,
+    hasCompletedIntro,
+    showAuthModal,
+    setAuthInitialMode,
+    setShowAuthModal
+  ]);
+
   const handleCompleteIntro = () => {
     try {
       sessionStorage.setItem("parkit_intro_done", "true");
     } catch {}
     setHasCompletedIntro(true);
 
-    // If not authenticated, open Sign Up prompt as primary option
-    if (!isAuthenticated) {
-      if (setAuthInitialMode) setAuthInitialMode("signup");
-      setShowAuthModal(true);
-    } else {
-      changeMode("purpose_select");
+    // Once auth loading is resolved, prompt unauthenticated visitors to sign up / sign in first
+    if (!authLoading) {
+      if (!user) {
+        if (setAuthInitialMode) setAuthInitialMode("signup");
+        setShowAuthModal(true);
+      } else {
+        changeMode("purpose_select");
+      }
     }
   };
 
@@ -90,7 +110,10 @@ function AppContent() {
       {/* Global Shared Modals */}
       <AuthModal
         isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
+        onClose={() => {
+          if (!user) return;
+          setShowAuthModal(false);
+        }}
       />
 
       <MyBookingsModal

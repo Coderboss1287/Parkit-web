@@ -12,7 +12,9 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error("PARKIT Uncaught Render Error:", error, errorInfo);
+    if (!import.meta.env.PROD) {
+      console.error("PARKIT Uncaught Render Error:", error, errorInfo);
+    }
     this.setState({ errorInfo });
   }
 
@@ -61,7 +63,7 @@ export default class ErrorBoundary extends React.Component {
               </button>
             </div>
 
-            {this.state.error && (
+            {!import.meta.env.PROD && this.state.error && (
               <details className="mt-6 text-left text-xs text-slate-400 bg-slate-900/80 p-3 rounded-xl overflow-auto max-h-32">
                 <summary className="cursor-pointer font-semibold text-slate-300 mb-1">
                   Technical Details

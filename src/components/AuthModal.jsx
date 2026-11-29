@@ -23,7 +23,7 @@ import { useAuth } from "../context/AuthContext";
 import ParkitLogo from "./ParkitLogo";
 
 export default function AuthModal({ isOpen, onClose, initialMode }) {
-  const { login, signup, authInitialMode } = useApp();
+  const { user, login, signup, authInitialMode } = useApp();
   const {
     isSupabaseConfigured,
     resetPassword,
@@ -158,6 +158,10 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
         setErrorMessage("Password must be at least 6 characters long.");
         return;
       }
+      if (formData.password.length > 128) {
+        setErrorMessage("Password cannot exceed 128 characters.");
+        return;
+      }
       if (formData.password !== formData.confirmPassword) {
         setErrorMessage("Passwords do not match. Please ensure both fields are identical.");
         return;
@@ -231,13 +235,20 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 </div>
                 <span className="font-extrabold text-lg tracking-tight">PARKIT</span>
               </div>
-              <button
-                onClick={onClose}
-                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"
-                aria-label="Close modal"
-              >
-                <X className="w-4 h-4 text-white" />
-              </button>
+              {user ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"
+                  aria-label="Close modal"
+                >
+                  <X className="w-4 h-4 text-white" />
+                </button>
+              ) : (
+                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-[10px] font-bold uppercase tracking-wider text-cyan-100">
+                  Account Required
+                </span>
+              )}
             </div>
             <p className="text-xs text-cyan-100 mt-1.5 flex items-center gap-1.5 font-medium">
               <ShieldCheck className="w-3.5 h-3.5 text-parkit-green" />
@@ -422,6 +433,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       <input
                         type="text"
                         required
+                        maxLength={80}
                         disabled={isSubmitting}
                         value={formData.name}
                         onChange={(e) => {
@@ -446,6 +458,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       <input
                         type="email"
                         required
+                        maxLength={254}
                         disabled={isSubmitting}
                         value={formData.email}
                         onChange={(e) => {
@@ -469,6 +482,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="tel"
+                        maxLength={20}
                         disabled={isSubmitting}
                         value={formData.phone}
                         onChange={(e) => {
@@ -509,6 +523,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                         type={showPassword ? "text" : "password"}
                         required
                         minLength={6}
+                        maxLength={128}
                         disabled={isSubmitting}
                         value={formData.password}
                         onChange={(e) => {
@@ -555,6 +570,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                         type={showConfirmPassword ? "text" : "password"}
                         required
                         minLength={6}
+                        maxLength={128}
                         disabled={isSubmitting}
                         value={formData.confirmPassword}
                         onChange={(e) => {
@@ -648,6 +664,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 <p>
                   Already have an account?{" "}
                   <button
+                    type="button"
                     onClick={() => {
                       setAuthMode("login");
                       setErrorMessage("");
@@ -681,6 +698,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 <p>
                   Remembered your password?{" "}
                   <button
+                    type="button"
                     onClick={() => {
                       setAuthMode("login");
                       setErrorMessage("");

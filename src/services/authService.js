@@ -4,8 +4,25 @@
  */
 
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
+import {
+  sanitizeText,
+  sanitizePhone,
+  isValidOptionalPhone,
+  enforceActionCooldown
+} from "../utils/security";
 
 const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const PRODUCTION_REDIRECT_URL = "https://coderboss1287.github.io/Parkit-web/";
+
+function getAllowedAuthRedirectUrl() {
+  if (
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+  ) {
+    return `${window.location.origin}/Parkit-web/`;
+  }
+  return PRODUCTION_REDIRECT_URL;
+}
 
 export const authService = {
   /**
@@ -18,22 +35,28 @@ export const authService = {
       );
     }
 
-    const cleanName = fullName?.trim();
-    const cleanEmail = email?.trim().toLowerCase();
-    const cleanPhone = mobileNumber?.trim() || null;
+    enforceActionCooldown("auth_signup", 1500);
+
+    const cleanName = sanitizeText(fullName, { maxLength: 80 });
+    const cleanEmail = sanitizeText(email, { maxLength: 254 }).toLowerCase();
+    const cleanPhone = mobileNumber ? sanitizePhone(mobileNumber) : null;
+    // Never allow client registration to self-assign elevated roles
     const cleanRole = role === "owner" ? "owner" : "driver";
 
     // 1. Validation
-    if (!cleanName) {
-      throw new Error("Please enter your full name.");
+    if (!cleanName || cleanName.length < 2) {
+      throw new Error("Please enter your full name (at least 2 characters).");
     }
     if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
       throw new Error("Please enter a valid email address.");
     }
-    if (!password || password.length < 6) {
-      throw new Error("Password must be at least 6 characters long.");
+    if (cleanPhone && !isValidOptionalPhone(cleanPhone)) {
+      throw new Error("Please enter a valid mobile number (7 to 15 digits).");
     }
-    if (confirmPassword && password !== confirmPassword) {
+    if (!password || typeof password !== "string" || password.length < 6 || password.length > 128) {
+      throw new Error("Password must be between 6 and 128 characters.");
+    }
+    if (confirmPassword !== undefined && password !== confirmPassword) {
       throw new Error("Passwords do not match. Please ensure both fields are identical.");
     }
 
@@ -42,18 +65,17 @@ export const authService = {
       email: cleanEmail,
       password,
       options: {
-        emailRedirectTo: "https://coderboss1287.github.io/Parkit-web/",
+        emailRedirectTo: getAllowedAuthRedirectUrl(),
         data: {
           full_name: cleanName,
-          mobile_number: cleanPhone,
+          mobile_number: cleanPhone || null,
           role: cleanRole
         }
       }
     });
 
     if (error) {
-      // Clean, user-friendly error translations
-      if (error.message?.toLowerCase().includes("already registered") || error.status === 400 && error.message?.includes("User")) {
+      if (error.message?.toLowerCase().includes("already registered") || (error.status === 400 && error.message?.includes("User"))) {
         throw new Error("Email is already registered. Please log in instead.");
       }
       throw new Error(error.message || "Registration failed. Please try again.");
@@ -82,11 +104,13 @@ export const authService = {
       );
     }
 
-    const cleanEmail = email?.trim().toLowerCase();
+    enforceActionCooldown("auth_signin", 1500);
+
+    const cleanEmail = sanitizeText(email, { maxLength: 254 }).toLowerCase();
     if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
       throw new Error("Please enter a valid email address.");
     }
-    if (!password) {
+    if (!password || typeof password !== "string" || password.length > 128) {
       throw new Error("Password is required to log in.");
     }
 
@@ -115,18 +139,17 @@ export const authService = {
         .maybeSingle();
 
       profile = profileRow;
-    } catch (err) {
-      console.warn("Could not retrieve profile record:", err);
-    }
+    } catch {}
 
-    // Fall back to user_metadata if profile row is still provisioning
+    // Fall back to verified metadata if profile row is still synchronizing
     if (!profile) {
+      const metaRole = data.user.user_metadata?.role === "owner" ? "owner" : "driver";
       profile = {
         id: data.user.id,
         full_name: data.user.user_metadata?.full_name || "PARKIT User",
         email: data.user.email,
         mobile_number: data.user.user_metadata?.mobile_number || null,
-        role: data.user.user_metadata?.role || "driver"
+        role: metaRole
       };
     }
 
@@ -153,13 +176,16 @@ export const authService = {
     if (!isSupabaseConfigured) {
       throw new Error("Supabase configuration is missing.");
     }
-    const cleanEmail = email?.trim().toLowerCase();
+
+    enforceActionCooldown("auth_reset_password", 15000);
+
+    const cleanEmail = sanitizeText(email, { maxLength: 254 }).toLowerCase();
     if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
       throw new Error("Please enter a valid email address.");
     }
 
     const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-      redirectTo: "https://coderboss1287.github.io/Parkit-web/"
+      redirectTo: getAllowedAuthRedirectUrl()
     });
 
     if (error) throw new Error(error.message || "Failed to send reset link.");
@@ -173,8 +199,8 @@ export const authService = {
     if (!isSupabaseConfigured) {
       throw new Error("Supabase configuration is missing.");
     }
-    if (!newPassword || newPassword.length < 6) {
-      throw new Error("New password must be at least 6 characters long.");
+    if (!newPassword || typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
+      throw new Error("New password must be between 6 and 128 characters long.");
     }
 
     const { data, error } = await supabase.auth.updateUser({
@@ -192,15 +218,31 @@ export const authService = {
     if (!isSupabaseConfigured) {
       throw new Error("Supabase configuration is missing.");
     }
+
+    enforceActionCooldown("auth_oauth", 3000);
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: "https://coderboss1287.github.io/Parkit-web/"
+        redirectTo: getAllowedAuthRedirectUrl()
       }
     });
 
     if (error) throw new Error(error.message || "Google sign in failed.");
     return data;
+  },
+
+  /**
+   * Verify active Supabase session (returns session user or null)
+   */
+  async getVerifiedSessionUser() {
+    if (!isSupabaseConfigured) return null;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      return session?.user || null;
+    } catch {
+      return null;
+    }
   },
 
   /**
@@ -217,15 +259,15 @@ export const authService = {
       .eq("id", user.id)
       .maybeSingle();
 
+    const fallbackRole = user.user_metadata?.role === "owner" ? "owner" : "driver";
     return profile || {
       id: user.id,
       full_name: user.user_metadata?.full_name || "PARKIT User",
       email: user.email,
       mobile_number: user.user_metadata?.mobile_number || null,
-      role: user.user_metadata?.role || "driver"
+      role: fallbackRole
     };
   }
 };
 
 export default authService;
-
