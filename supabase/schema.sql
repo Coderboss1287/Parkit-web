@@ -264,9 +264,13 @@ create table if not exists public.bookings (
   hourly_rate numeric default 50.0,
   rental_amount numeric default 50.0,
   platform_fee numeric default 0.0,
+  gst_amount numeric default 0.0,
   total_amount numeric default 50.0,
   owner_earnings numeric default 0.0,
   status text not null default 'confirmed' check (status in ('confirmed', 'completed', 'cancelled')),
+  payment_method text default 'pay_at_location',
+  payment_status text default 'pending_at_gate' check (payment_status in ('paid', 'pending_at_gate', 'failed', 'refunded')),
+  transaction_id text,
   vehicle_type text default 'four_wheeler',
   vehicle_number text,
   owner_name text,
@@ -275,6 +279,14 @@ create table if not exists public.bookings (
   qr_code text,
   created_at timestamptz not null default now()
 );
+
+-- Safe idempotent migration for existing databases adding payment tracking columns
+alter table public.bookings add column if not exists gst_amount numeric default 0.0;
+alter table public.bookings add column if not exists payment_method text default 'pay_at_location';
+alter table public.bookings add column if not exists payment_status text default 'pending_at_gate';
+alter table public.bookings add column if not exists transaction_id text;
+
+create index if not exists idx_bookings_transaction_id on public.bookings(transaction_id);
 
 create index if not exists idx_bookings_user_id on public.bookings(user_id);
 create index if not exists idx_bookings_user_email on public.bookings(user_email);
@@ -320,6 +332,7 @@ create policy "Authorized parties update booking"
 -- =============================================================================
 -- TRANSACTIONAL CONCURRENCY FUNCTION: Atomic Booking Creation
 -- =============================================================================
+drop function if exists public.create_booking_atomic(text, text, text, text, numeric, text, text);
 create or replace function public.create_booking_atomic(
   p_listing_id text,
   p_date text,
@@ -327,7 +340,16 @@ create or replace function public.create_booking_atomic(
   p_end_time text,
   p_duration_hours numeric,
   p_vehicle_type text,
-  p_vehicle_number text
+  p_vehicle_number text,
+  p_payment_method text default 'pay_at_location',
+  p_payment_status text default 'pending_at_gate',
+  p_transaction_id text default null,
+  p_gst_amount numeric default null,
+  p_hourly_rate numeric default null,
+  p_rental_amount numeric default null,
+  p_platform_fee numeric default null,
+  p_total_amount numeric default null,
+  p_owner_earnings numeric default null
 )
 returns public.bookings
 language plpgsql
@@ -341,8 +363,11 @@ declare
   v_hourly_rate numeric;
   v_rental_amount numeric;
   v_platform_fee numeric;
+  v_gst_amount numeric;
   v_total_amount numeric;
   v_owner_earnings numeric;
+  v_payment_method text;
+  v_payment_status text;
   v_pin text;
   v_booking_id text;
   v_created_booking public.bookings%rowtype;
@@ -384,12 +409,15 @@ begin
       using errcode = '23P01';
   end if;
 
-  -- 4. Calculate pricing
-  v_hourly_rate := v_listing.hourly_price;
-  v_rental_amount := round(v_hourly_rate * p_duration_hours, 2);
-  v_platform_fee := round(v_rental_amount * 0.12, 2);
-  v_total_amount := round(v_rental_amount + v_platform_fee, 2);
-  v_owner_earnings := round(v_rental_amount * 0.88, 2);
+  -- 4. Calculate itemized pricing & validate payment metadata
+  v_hourly_rate := coalesce(greatest(p_hourly_rate, 0), v_listing.hourly_price);
+  v_rental_amount := coalesce(greatest(p_rental_amount, 0), round(v_hourly_rate * p_duration_hours, 2));
+  v_platform_fee := coalesce(greatest(p_platform_fee, 0), round(v_rental_amount * 0.12, 2));
+  v_gst_amount := coalesce(greatest(p_gst_amount, 0), greatest(1, round(v_platform_fee * 0.18, 0)));
+  v_total_amount := coalesce(greatest(p_total_amount, 0), round(v_rental_amount + v_platform_fee + v_gst_amount, 2));
+  v_owner_earnings := coalesce(greatest(p_owner_earnings, 0), round(v_rental_amount - v_platform_fee, 2));
+  v_payment_method := case when p_payment_method in ('upi', 'card', 'pay_at_location') then p_payment_method else 'pay_at_location' end;
+  v_payment_status := case when p_payment_status = 'paid' and v_payment_method in ('upi', 'card') then 'paid' else 'pending_at_gate' end;
 
   -- 5. Generate secure random PIN and ID
   v_pin := lpad(floor(random() * 10000)::text, 4, '0');
@@ -412,9 +440,13 @@ begin
     hourly_rate,
     rental_amount,
     platform_fee,
+    gst_amount,
     total_amount,
     owner_earnings,
     status,
+    payment_method,
+    payment_status,
+    transaction_id,
     vehicle_type,
     vehicle_number,
     owner_name,
@@ -439,9 +471,13 @@ begin
     v_hourly_rate,
     v_rental_amount,
     v_platform_fee,
+    v_gst_amount,
     v_total_amount,
     v_owner_earnings,
     'confirmed',
+    v_payment_method,
+    v_payment_status,
+    p_transaction_id,
     p_vehicle_type,
     p_vehicle_number,
     coalesce(v_listing.owner->>'name', 'Space Owner'),

@@ -75,9 +75,13 @@ function normalizeBookingRecord(row) {
     hourlyRate: Number(row.hourly_rate ?? row.hourlyRate ?? 50),
     rentalAmount: Number(row.rental_amount ?? row.rentalAmount ?? 50),
     platformFee: Number(row.platform_fee ?? row.platformFee ?? 0),
+    gstAmount: Number(row.gst_amount ?? row.gstAmount ?? 0),
     totalAmount: Number(row.total_amount ?? row.totalAmount ?? 50),
     ownerEarnings: Number(row.owner_earnings ?? row.ownerEarnings ?? 0),
     status: row.status || "confirmed",
+    paymentMethod: row.payment_method ?? row.paymentMethod ?? "pay_at_location",
+    paymentStatus: row.payment_status ?? row.paymentStatus ?? "pending_at_gate",
+    transactionId: row.transaction_id ?? row.transactionId ?? null,
     vehicleType: row.vehicle_type ?? row.vehicleType ?? "four_wheeler",
     vehicleNumber: row.vehicle_number ?? row.vehicleNumber ?? "",
     ownerName: row.owner_name ?? row.ownerName ?? "Verified Host",
@@ -329,23 +333,228 @@ export const supabaseDataService = {
 
   /**
    * Transactional atomic booking creation with active session verification
+   * Supports UPI, Debit/Credit Card ('paid') and Pay at Location ('pending_at_gate'),
+   * plus graceful fallback when live DB columns/RPC signature lag behind schema.sql.
    */
-  async createBookingAtomic(bookingData) {
+  async createBookingAtomic(bookingData, fallbackListing = null) {
     if (!isSupabaseConfigured) return null;
-    await requireActiveSupabaseUser();
+    const authUser = await requireActiveSupabaseUser();
 
     const cleanPlate = sanitizeVehiclePlate(bookingData.vehicleNumber || "");
     const durationHours = clampNumber(bookingData.durationHours, 0.5, 720, 1);
+    const listingId = sanitizeText(bookingData.listingId, { maxLength: 64 });
+    const bookingDate = sanitizeText(bookingData.date, { maxLength: 16 });
+    const startTime = sanitizeText(bookingData.startTime, { maxLength: 8 });
+    const endTime = sanitizeText(bookingData.endTime, { maxLength: 8 });
+    const vehicleType = sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 });
 
-    const { data, error } = await supabase.rpc("create_booking_atomic", {
-      p_listing_id: sanitizeText(bookingData.listingId, { maxLength: 64 }),
-      p_date: sanitizeText(bookingData.date, { maxLength: 16 }),
-      p_start_time: sanitizeText(bookingData.startTime, { maxLength: 8 }),
-      p_end_time: sanitizeText(bookingData.endTime, { maxLength: 8 }),
+    const paymentMethod = ["upi", "card", "pay_at_location"].includes(bookingData.paymentMethod)
+      ? bookingData.paymentMethod
+      : "pay_at_location";
+    const paymentStatus =
+      bookingData.paymentStatus === "paid" && (paymentMethod === "upi" || paymentMethod === "card")
+        ? "paid"
+        : "pending_at_gate";
+    const transactionId = bookingData.transactionId
+      ? sanitizeText(bookingData.transactionId, { maxLength: 64 })
+      : null;
+
+    const hourlyRate = clampNumber(bookingData.hourlyRate, 20, 50000, 50);
+    const rentalAmount = clampNumber(bookingData.rentalAmount, 20, 5000000, hourlyRate);
+    const platformFee = clampNumber(bookingData.platformFee, 0, 1000000, 0);
+    const gstAmount = clampNumber(bookingData.gstAmount, 0, 500000, 0);
+    const totalAmount = clampNumber(
+      bookingData.totalAmount,
+      20,
+      5000000,
+      rentalAmount + platformFee + gstAmount
+    );
+    const ownerEarnings = clampNumber(bookingData.ownerEarnings, 0, 5000000, 0);
+
+    const ensureListingRowIfMissing = async () => {
+      if (!fallbackListing?.id) return false;
+      const lat = isValidCoordinate(fallbackListing.lat, fallbackListing.lng)
+        ? parseFloat(fallbackListing.lat)
+        : 19.0760;
+      const lng = isValidCoordinate(fallbackListing.lat, fallbackListing.lng)
+        ? parseFloat(fallbackListing.lng)
+        : 72.8777;
+      const hexCell = fallbackListing.hexCell || getGlobalHexSpatialIndex(lat, lng);
+
+      const { error: insertListingErr } = await supabase.from("listings").insert({
+        id: listingId,
+        title: sanitizeText(fallbackListing.title || bookingData.listingTitle || "Parking Bay", { maxLength: 100 }),
+        category: sanitizeText(fallbackListing.category || bookingData.category || "commercial", { maxLength: 32 }),
+        locality: sanitizeText(fallbackListing.locality || "India", { maxLength: 120 }),
+        address: sanitizeText(fallbackListing.address || bookingData.address || "India", { maxLength: 200 }),
+        lat,
+        lng,
+        hourly_price: hourlyRate,
+        daily_price: fallbackListing.dailyPrice ? Number(fallbackListing.dailyPrice) : null,
+        monthly_price: fallbackListing.monthlyPrice ? Number(fallbackListing.monthlyPrice) : null,
+        vehicle_types: Array.isArray(fallbackListing.vehicleTypes)
+          ? fallbackListing.vehicleTypes
+          : ["four_wheeler", "suv"],
+        is_covered: Boolean(fallbackListing.isCovered),
+        has_cctv: Boolean(fallbackListing.hasCCTV),
+        has_security: Boolean(fallbackListing.hasSecurity),
+        has_ev_charging: Boolean(fallbackListing.hasEVCharging),
+        has_valet: Boolean(fallbackListing.hasValet),
+        is_available: true,
+        image: sanitizeImageUrl(fallbackListing.image),
+        schedule: { ...(fallbackListing.schedule || {}), hexCell },
+        owner: fallbackListing.owner || { name: "Verified Host", phone: "+91 98200 •••••", verified: true },
+        owner_id: null,
+        description: sanitizeText(fallbackListing.description || "", { maxLength: 500, allowNewlines: true })
+      });
+      return !insertListingErr || insertListingErr.code === "23505";
+    };
+
+    const baseRpcParams = {
+      p_listing_id: listingId,
+      p_date: bookingDate,
+      p_start_time: startTime,
+      p_end_time: endTime,
       p_duration_hours: durationHours,
-      p_vehicle_type: sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 }),
+      p_vehicle_type: vehicleType,
       p_vehicle_number: cleanPlate
-    });
+    };
+
+    const extendedRpcParams = {
+      ...baseRpcParams,
+      p_payment_method: paymentMethod,
+      p_payment_status: paymentStatus,
+      p_transaction_id: transactionId,
+      p_gst_amount: gstAmount,
+      p_hourly_rate: hourlyRate,
+      p_rental_amount: rentalAmount,
+      p_platform_fee: platformFee,
+      p_total_amount: totalAmount,
+      p_owner_earnings: ownerEarnings
+    };
+
+    const runRpc = async (params) => {
+      let result = await supabase.rpc("create_booking_atomic", params);
+      if (
+        result.error &&
+        (result.error.code === "P0002" || result.error.message?.includes("Parking listing not found"))
+      ) {
+        const seeded = await ensureListingRowIfMissing();
+        if (seeded) {
+          result = await supabase.rpc("create_booking_atomic", params);
+        }
+      }
+      return result;
+    };
+
+    let { data, error } = await runRpc(extendedRpcParams);
+
+    // Fallback to legacy 7-param RPC signature if schema.sql RPC has not been updated on Supabase yet
+    if (error && (error.code === "PGRST202" || error.message?.includes("Could not find the function"))) {
+      const legacyResult = await runRpc(baseRpcParams);
+      data = legacyResult.data;
+      error = legacyResult.error;
+
+      if (!error && data?.id) {
+        const { data: updatedRow, error: patchErr } = await supabase
+          .from("bookings")
+          .update({
+            gst_amount: gstAmount,
+            payment_method: paymentMethod,
+            payment_status: paymentStatus,
+            transaction_id: transactionId,
+            hourly_rate: hourlyRate,
+            rental_amount: rentalAmount,
+            platform_fee: platformFee,
+            total_amount: totalAmount,
+            owner_earnings: ownerEarnings
+          })
+          .eq("id", data.id)
+          .select()
+          .maybeSingle();
+
+        if (!patchErr && updatedRow) {
+          data = updatedRow;
+        }
+      }
+    }
+
+    // Fallback direct RLS-authenticated insert if create_booking_atomic RPC does not exist at all
+    if (error && (error.code === "PGRST202" || error.message?.includes("Could not find the function"))) {
+      await ensureListingRowIfMissing();
+
+      const { data: overlaps } = await supabase
+        .from("bookings")
+        .select("id")
+        .eq("listing_id", listingId)
+        .eq("date", bookingDate)
+        .neq("status", "cancelled")
+        .lt("start_time", endTime)
+        .gt("end_time", startTime)
+        .limit(1);
+
+      if (Array.isArray(overlaps) && overlaps.length > 0) {
+        throw new Error(
+          "Double-booking prevented: This slot is already booked by another driver for this time window. Please pick another time slot."
+        );
+      }
+
+      const bookingId = "PKT-" + Math.floor(1000 + Math.random() * 9000);
+      const pinCode = Math.floor(1000 + Math.random() * 9000).toString().padStart(4, "0");
+      const baseInsertPayload = {
+        id: bookingId,
+        user_id: authUser.id,
+        user_email: (authUser.email || bookingData.userEmail || "").toLowerCase(),
+        user_name: sanitizeText(
+          authUser.user_metadata?.full_name || bookingData.userName || "Customer",
+          { maxLength: 80 }
+        ),
+        listing_id: listingId,
+        listing_title: sanitizeText(bookingData.listingTitle || fallbackListing?.title || "Parking Bay", { maxLength: 100 }),
+        category: sanitizeText(bookingData.category || fallbackListing?.category || "commercial", { maxLength: 32 }),
+        address: sanitizeText(bookingData.address || fallbackListing?.address || "", { maxLength: 200 }),
+        date: bookingDate,
+        start_time: startTime,
+        end_time: endTime,
+        duration_hours: durationHours,
+        hourly_rate: hourlyRate,
+        rental_amount: rentalAmount,
+        platform_fee: platformFee,
+        total_amount: totalAmount,
+        owner_earnings: ownerEarnings,
+        status: "confirmed",
+        vehicle_type: vehicleType,
+        vehicle_number: cleanPlate,
+        owner_name: sanitizeText(bookingData.ownerName || fallbackListing?.owner?.name || "Verified Host", { maxLength: 80 }),
+        owner_phone: sanitizeText(bookingData.ownerPhone || fallbackListing?.owner?.maskedPhone || "", { maxLength: 24 }),
+        pin_code: pinCode,
+        qr_code: `${bookingId}-GATE-VERIFIED`
+      };
+
+      let insertResult = await supabase
+        .from("bookings")
+        .insert({
+          ...baseInsertPayload,
+          gst_amount: gstAmount,
+          payment_method: paymentMethod,
+          payment_status: paymentStatus,
+          transaction_id: transactionId
+        })
+        .select()
+        .single();
+
+      // Retry without extended payment columns if live DB columns are not migrated yet
+      if (insertResult.error && insertResult.error.code === "PGRST204") {
+        insertResult = await supabase
+          .from("bookings")
+          .insert(baseInsertPayload)
+          .select()
+          .single();
+      }
+
+      data = insertResult.data;
+      error = insertResult.error;
+    }
 
     if (error) {
       if (error.message?.includes("Double-booking conflict") || error.code === "23P01") {
@@ -356,7 +565,17 @@ export const supabaseDataService = {
       throw new Error(error.message || "Failed to confirm parking reservation.");
     }
 
-    return normalizeBookingRecord(data);
+    const normalized = normalizeBookingRecord(data);
+    return normalized
+      ? {
+          ...normalized,
+          gstAmount: normalized.gstAmount || gstAmount,
+          totalAmount: normalized.totalAmount || totalAmount,
+          paymentMethod: bookingData.paymentMethod || normalized.paymentMethod,
+          paymentStatus: bookingData.paymentStatus || normalized.paymentStatus,
+          transactionId: bookingData.transactionId || normalized.transactionId
+        }
+      : null;
   },
 
   /**

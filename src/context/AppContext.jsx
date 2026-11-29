@@ -641,7 +641,8 @@ export function AppProvider({ children }) {
 
     // 2. Supabase Atomic Concurrency Locking
     if (auth?.isSupabaseConfigured) {
-      const sbBooking = await supabaseDataService.createBookingAtomic(bookingData);
+      const targetListing = listings.find((l) => l.id === bookingData.listingId) || null;
+      const sbBooking = await supabaseDataService.createBookingAtomic(bookingData, targetListing);
       if (sbBooking && sbBooking.id) {
         setBookings((prev) => [sbBooking, ...prev]);
         return sbBooking;
@@ -649,6 +650,17 @@ export function AppProvider({ children }) {
     }
 
     // 3. Persist to backend database (handles server-side 409 Conflict check)
+    const paymentMethod = ["upi", "card", "pay_at_location"].includes(bookingData.paymentMethod)
+      ? bookingData.paymentMethod
+      : "pay_at_location";
+    const paymentStatus =
+      bookingData.paymentStatus === "paid" && (paymentMethod === "upi" || paymentMethod === "card")
+        ? "paid"
+        : "pending_at_gate";
+    const transactionId = bookingData.transactionId
+      ? sanitizeText(bookingData.transactionId, { maxLength: 64 })
+      : null;
+
     const sanitizedPayload = {
       listingId: sanitizeText(bookingData.listingId, { maxLength: 64 }),
       listingTitle: sanitizeText(bookingData.listingTitle, { maxLength: 100 }),
@@ -661,11 +673,15 @@ export function AppProvider({ children }) {
       startTime: sanitizeText(bookingData.startTime, { maxLength: 8 }),
       endTime: sanitizeText(bookingData.endTime, { maxLength: 8 }),
       durationHours: clampNumber(bookingData.durationHours, 0.5, 720, 1),
-      hourlyRate: clampNumber(bookingData.hourlyRate, 20, 5000, 50),
-      rentalAmount: clampNumber(bookingData.rentalAmount, 20, 500000, 50),
-      platformFee: clampNumber(bookingData.platformFee, 0, 100000, 0),
-      totalAmount: clampNumber(bookingData.totalAmount, 20, 500000, 50),
-      ownerEarnings: clampNumber(bookingData.ownerEarnings, 0, 500000, 0),
+      hourlyRate: clampNumber(bookingData.hourlyRate, 20, 50000, 50),
+      rentalAmount: clampNumber(bookingData.rentalAmount, 20, 5000000, 50),
+      platformFee: clampNumber(bookingData.platformFee, 0, 1000000, 0),
+      gstAmount: clampNumber(bookingData.gstAmount, 0, 500000, 0),
+      totalAmount: clampNumber(bookingData.totalAmount, 20, 5000000, 50),
+      ownerEarnings: clampNumber(bookingData.ownerEarnings, 0, 5000000, 0),
+      paymentMethod,
+      paymentStatus,
+      transactionId,
       vehicleType: sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 }),
       vehicleNumber: sanitizeText(bookingData.vehicleNumber || "", { maxLength: 15 }),
       ownerName: sanitizeText(bookingData.ownerName || "Host", { maxLength: 80 }),

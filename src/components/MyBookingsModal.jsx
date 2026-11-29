@@ -15,6 +15,7 @@ import {
   FileText
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { formatInr } from "../utils/pricingEngine";
 
 export default function MyBookingsModal({ isOpen, onClose }) {
   const {
@@ -211,8 +212,25 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                       </div>
 
                       <div className="text-right">
-                        <span className="text-lg font-black text-parkit-royal">₹{b.totalAmount}</span>
-                        <p className="text-[10px] text-slate-400 font-medium">INR (Total Paid)</p>
+                        <span className="text-lg font-black text-parkit-royal">
+                          ₹{formatInr(b.totalAmount)}
+                        </span>
+                        <p className="text-[10px] font-bold mt-0.5">
+                          {b.paymentStatus === "paid" ? (
+                            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                              PAID • {(b.paymentMethod || "ONLINE").toUpperCase()}
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                              PAY ON ARRIVAL
+                            </span>
+                          )}
+                        </p>
+                        {b.transactionId && (
+                          <p className="text-[9px] font-mono text-slate-400 mt-1">
+                            {b.transactionId}
+                          </p>
+                        )}
                       </div>
                     </div>
 

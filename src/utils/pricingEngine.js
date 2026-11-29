@@ -181,21 +181,36 @@ export function calculateSuggestedPrice({
 }
 
 /**
- * Calculates rental breakdown in Indian Rupees (₹)
- * 12% PARKIT platform fee, 88% Owner payout
+ * Formats integer/decimal INR currency consistently (e.g., 1,250)
  */
-export function calculateRentalTotals(hourlyRate, durationHours = 2) {
+export function formatInr(amount) {
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return "0";
+  return Math.round(num).toLocaleString("en-IN");
+}
+
+/**
+ * Calculates itemized rental breakdown in Indian Rupees (₹)
+ * - 12% PARKIT platform/convenience fee
+ * - 18% GST applied on platform fee (88% host payout)
+ */
+export function calculateRentalTotals(hourlyRate, durationHours = 2, rentalAmountOverride = null) {
   const effectiveHours = Math.max(0.5, Number(durationHours) || 1);
-  const rentalAmount = Math.round(hourlyRate * effectiveHours);
+  const rentalAmount =
+    rentalAmountOverride !== null && Number.isFinite(Number(rentalAmountOverride))
+      ? Math.round(Number(rentalAmountOverride))
+      : Math.round(hourlyRate * effectiveHours);
   const platformFee = Math.round(rentalAmount * 0.12);
-  const totalPayable = rentalAmount + platformFee;
-  const ownerEarnings = rentalAmount - Math.round(rentalAmount * 0.12);
+  const gstAmount = platformFee > 0 ? Math.max(1, Math.round(platformFee * 0.18)) : 0;
+  const totalPayable = rentalAmount + platformFee + gstAmount;
+  const ownerEarnings = rentalAmount - platformFee;
 
   return {
     durationHours: effectiveHours,
     hourlyRate,
     rentalAmount,
     platformFee,
+    gstAmount,
     totalPayable,
     ownerEarnings,
     currency: "₹"
