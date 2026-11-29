@@ -38,6 +38,7 @@ export default function InteractiveMap({
   onOpenDetails,
   searchCoords,
   onCoordsChange,
+  onMapViewportChange,
   userLocation,
   onGetDirections,
   onLocateUser,
@@ -130,6 +131,14 @@ export default function InteractiveMap({
         setClickedAddress({ lat, lng, text: rev.displayName, source: rev.source, loading: false });
       } catch {
         setClickedAddress({ lat, lng, text: `${lat.toFixed(4)}, ${lng.toFixed(4)}`, loading: false });
+      }
+    });
+
+    map.on("moveend", () => {
+      if (!onMapViewportChange) return;
+      const center = map.getCenter();
+      if (center && isValidCoordinate(center.lat, center.lng)) {
+        onMapViewportChange({ lat: center.lat, lng: center.lng });
       }
     });
 
@@ -238,11 +247,7 @@ export default function InteractiveMap({
       }
 
       const officialLabel =
-        listing.source === "google_maps"
-          ? "G-Maps"
-          : listing.officialMeta?.feeStatus === "Free"
-          ? "Free P"
-          : "Official";
+        listing.officialMeta?.feeStatus === "Free" ? "Free P" : "Official";
 
       const badgeContent = isOfficial
         ? `<span class="w-4 h-4 rounded-md bg-white/25 flex items-center justify-center font-black text-[10px]">P</span><span>${escapeHtml(officialLabel)}</span>`
@@ -684,7 +689,7 @@ export default function InteractiveMap({
               <div className="flex items-center justify-between gap-2">
                 {selectedListing.isVerifiedOfficial ? (
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-gradient-to-r from-indigo-600 to-emerald-600 text-white">
-                    {selectedListing.source === "google_maps" ? "Google Maps Official" : "Official Lot"}
+                    Official Parking
                   </span>
                 ) : (
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-parkit-royal">
@@ -750,28 +755,37 @@ export default function InteractiveMap({
           </div>
 
           {selectedListing.isVerifiedOfficial ? (
-            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
-              <a
-                href={buildGoogleMapsNavigateUrl(
-                  selectedListing.lat,
-                  selectedListing.lng,
-                  selectedListing.googleMapsUri
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Navigate via Google Maps</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
-                className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <Eye className="w-3.5 h-3.5 text-indigo-600" />
-                <span>View Details</span>
-              </button>
+            <div className="space-y-2 mt-2.5 pt-2.5 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600">
+                <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">
+                  {selectedListing.officialMeta?.parkingType || "Public Lot"}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold truncate max-w-[180px]">
+                  {selectedListing.officialMeta?.operator || "Municipal"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={buildGoogleMapsNavigateUrl(
+                    selectedListing.lat,
+                    selectedListing.lng
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Navigate with Google Maps</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
+                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>View Details</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">

@@ -798,6 +798,7 @@ export default function RentItDashboard() {
               }}
               searchCoords={searchCoords}
               onCoordsChange={(coords) => applyCoordinates(coords, coords.locality || "Selected Location", coords.isLiveLocation)}
+              onMapViewportChange={handleMapViewportChange}
               userLocation={userLocation}
               onLocateUser={handleTriggerGeolocation}
               onGetDirections={handleGetDirections}

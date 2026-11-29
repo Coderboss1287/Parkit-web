@@ -39,7 +39,7 @@ export default function ParkingDetailsModal({
 
   const isOfficial = Boolean(listing.isVerifiedOfficial);
   const googleMapsUrl = isOfficial
-    ? buildGoogleMapsNavigateUrl(listing.lat, listing.lng, listing.googleMapsUri)
+    ? buildGoogleMapsNavigateUrl(listing.lat, listing.lng)
     : "";
 
   const categoryInfo = PARKING_CATEGORIES.find((c) => c.id === listing.category) || {
@@ -79,7 +79,7 @@ export default function ParkingDetailsModal({
                   {isOfficial ? (
                     <span className="px-3 py-1 rounded-xl text-xs font-extrabold uppercase tracking-wider bg-gradient-to-r from-indigo-600 to-emerald-600 text-white shadow-md flex items-center gap-1.5">
                       <Globe className="w-3.5 h-3.5" />
-                      <span>{listing.source === "google_maps" ? "Google Maps Official" : "Official Map Lot"}</span>
+                      <span>Official Parking</span>
                     </span>
                   ) : (
                     <span
@@ -223,7 +223,7 @@ export default function ParkingDetailsModal({
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-black text-indigo-950 flex items-center gap-2">
                     <Globe className="w-4 h-4 text-indigo-600" />
-                    <span>Official & Google Maps Directory Details</span>
+                    <span>Official Parking Directory (OpenStreetMap)</span>
                   </h4>
                   <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white text-emerald-700 border border-emerald-200">
                     {listing.officialMeta?.accessType || "Public Access"}
@@ -330,7 +330,7 @@ export default function ParkingDetailsModal({
                   className="px-6 py-3 bg-gradient-to-r from-indigo-600 to-emerald-600 hover:opacity-95 text-white font-extrabold text-sm rounded-xl shadow-md transition active:scale-[0.98] flex items-center gap-2"
                 >
                   <ExternalLink className="w-4 h-4" />
-                  <span>Navigate via Google Maps</span>
+                  <span>Navigate with Google Maps</span>
                 </a>
               </div>
             </div>
