@@ -16,7 +16,9 @@ import {
   ChevronDown,
   Navigation,
   Bot,
-  LocateFixed
+  LocateFixed,
+  Building2,
+  Globe
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { PARKING_CATEGORIES, LOCALITIES_MUMBAI, VEHICLE_TYPES } from "../data/categories";
@@ -46,13 +48,20 @@ export default function RentItDashboard() {
     setShowAIAssistant,
     userLocation,
     setUserLocation,
-    setNearbyDynamicSpots
+    setNearbyDynamicSpots,
+    officialListings,
+    officialProvider,
+    isLoadingOfficialSpots,
+    loadNearbyOfficialParking,
+    savedSpotIds,
+    toggleSaveSpot
   } = useApp();
 
   // Search & Filter State
   const [selectedLocality, setSelectedLocality] = useState("All Localities");
   const [searchCoords, setSearchCoords] = useState({ lat: 19.0760, lng: 72.8777 });
   const [isLocating, setIsLocating] = useState(false);
+  const [spotSourceFilter, setSpotSourceFilter] = useState("all"); // 'all' | 'community' | 'official'
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedVehicleType, setSelectedVehicleType] = useState("four_wheeler");
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
@@ -125,6 +134,35 @@ export default function RentItDashboard() {
     );
   };
 
+  // Debounced fetch of free OSM official parking when map pans to a new area
+  const mapPanTimerRef = React.useRef(null);
+  const handleMapViewportChange = React.useCallback(
+    (center) => {
+      if (!loadNearbyOfficialParking || !isValidCoordinate(center?.lat, center?.lng)) return;
+      if (mapPanTimerRef.current) clearTimeout(mapPanTimerRef.current);
+      mapPanTimerRef.current = setTimeout(() => {
+        loadNearbyOfficialParking({ lat: center.lat, lng: center.lng }, 3000);
+      }, 450);
+    },
+    [loadNearbyOfficialParking]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (mapPanTimerRef.current) clearTimeout(mapPanTimerRef.current);
+    };
+  }, []);
+
+  // Fetch Official Parking nearby whenever searchCoords changes (protected by 250m grid 15m cache)
+  useEffect(() => {
+    if (!loadNearbyOfficialParking) return;
+    if (!isValidCoordinate(searchCoords?.lat, searchCoords?.lng)) return;
+    const timer = setTimeout(() => {
+      loadNearbyOfficialParking({ lat: searchCoords.lat, lng: searchCoords.lng }, 3000);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchCoords.lat, searchCoords.lng, loadNearbyOfficialParking]);
+
   // Two-way sync: scroll card into view in sidebar when selectedListing changes
   useEffect(() => {
     if (selectedListing) {
@@ -148,12 +186,12 @@ export default function RentItDashboard() {
     }
   };
 
-  // Filter listings based on current controls
-  const filteredListings = useMemo(() => {
-    return listings
+  // Filter community & official/Google Maps listings cleanly
+  const { filteredListings, communityCount, officialCount } = useMemo(() => {
+    const communityFiltered = (listings || [])
       .filter((l) => {
         if (selectedCategory !== "all" && l.category !== selectedCategory) return false;
-        if (!l.vehicleTypes.includes(selectedVehicleType)) return false;
+        if (!Array.isArray(l.vehicleTypes) || !l.vehicleTypes.includes(selectedVehicleType)) return false;
         if (l.hourlyPrice > maxPrice) return false;
         if (filterCoveredOnly && !l.isCovered) return false;
         if (filterEVOnly && !l.hasEVCharging) return false;
@@ -165,13 +203,49 @@ export default function RentItDashboard() {
         const distKm = calculateHaversineDistanceKm(searchCoords.lat, searchCoords.lng, l.lat, l.lng);
         return {
           ...l,
+          isVerifiedOfficial: false,
+          source: l.source || "community_host",
           distanceKm: distKm,
           distanceMeters: Math.round(distKm * 1000)
         };
+      });
+
+    const officialFiltered = (officialListings || [])
+      .filter((l) => {
+        if (filterCoveredOnly && !l.isCovered) return false;
+        if (filterEVOnly && !l.hasEVCharging) return false;
+        if (filterAvailableOnly && l.isAvailable === false) return false;
+        return true;
       })
-      .sort((a, b) => a.distanceKm - b.distanceKm);
+      .map((l) => {
+        const distKm = calculateHaversineDistanceKm(searchCoords.lat, searchCoords.lng, l.lat, l.lng);
+        return {
+          ...l,
+          distanceKm: distKm,
+          distanceMeters: Math.round(distKm * 1000)
+        };
+      });
+
+    let combined = [];
+    if (spotSourceFilter === "community") {
+      combined = communityFiltered;
+    } else if (spotSourceFilter === "official") {
+      combined = officialFiltered;
+    } else {
+      combined = [...communityFiltered, ...officialFiltered];
+    }
+
+    combined.sort((a, b) => a.distanceKm - b.distanceKm);
+
+    return {
+      filteredListings: combined,
+      communityCount: communityFiltered.length,
+      officialCount: officialFiltered.length
+    };
   }, [
     listings,
+    officialListings,
+    spotSourceFilter,
     selectedCategory,
     selectedVehicleType,
     maxPrice,
@@ -263,15 +337,82 @@ export default function RentItDashboard() {
                 <span>Customer Workspace • RENT IT</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-parkit-dark tracking-tight">
-                Discover Verified Parking in Mumbai
+                Discover Community & Official Parking Across India
               </h1>
               <p className="text-xs sm:text-sm text-slate-500">
-                Book guaranteed hourly, daily or monthly parking with transparent ₹ INR checkout.
+                Compare peer-to-peer community hosts with free nearby OpenStreetMap official parking lots.
               </p>
             </div>
 
-            {/* View Mode Toggle */}
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200 self-start md:self-auto">
+            <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+              {/* Source Filter Pills: All Spots | Community Hosts | Official Parking */}
+              <div
+                role="group"
+                aria-label="Parking Source Filter"
+                className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSpotSourceFilter("all")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    spotSourceFilter === "all"
+                      ? "bg-white text-parkit-royal shadow-sm"
+                      : "text-slate-600 hover:text-parkit-dark"
+                  }`}
+                >
+                  <span>All Spots</span>
+                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/80 text-slate-700 font-extrabold">
+                    {communityCount + officialCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSpotSourceFilter("community")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    spotSourceFilter === "community"
+                      ? "bg-parkit-royal text-white shadow-sm"
+                      : "text-slate-600 hover:text-parkit-dark"
+                  }`}
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Community Hosts</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                      spotSourceFilter === "community"
+                        ? "bg-white/20 text-white"
+                        : "bg-blue-100 text-parkit-royal"
+                    }`}
+                  >
+                    {communityCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSpotSourceFilter("official")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    spotSourceFilter === "official"
+                      ? "bg-gradient-to-r from-indigo-600 to-emerald-600 text-white shadow-sm"
+                      : "text-slate-600 hover:text-parkit-dark"
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Official Parking</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                      spotSourceFilter === "official"
+                        ? "bg-white/20 text-white"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {isLoadingOfficialSpots ? "..." : officialCount}
+                  </span>
+                </button>
+              </div>
+
+              {/* View Mode Toggle */}
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
               <button
                 onClick={() => setViewMode("split")}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
@@ -305,6 +446,7 @@ export default function RentItDashboard() {
                 <ListIcon className="w-3.5 h-3.5" />
                 <span>List View</span>
               </button>
+            </div>
             </div>
           </div>
 
@@ -569,8 +711,19 @@ export default function RentItDashboard() {
             {/* Left: Listings Cards Column (5 Cols) */}
             <div className="lg:col-span-5 space-y-4 max-h-[800px] overflow-y-auto pr-1">
               <div className="flex items-center justify-between text-xs font-bold text-slate-600">
-                <span>Showing {filteredListings.length} verified parking spots</span>
-                <span className="text-parkit-royal">Sorted by nearest</span>
+                <span>
+                  Showing {filteredListings.length}{" "}
+                  {spotSourceFilter === "official"
+                    ? "official parking lots"
+                    : spotSourceFilter === "community"
+                    ? "community host spaces"
+                    : "parking spots"}
+                </span>
+                <span className="text-parkit-royal">
+                  {officialProvider && spotSourceFilter !== "community"
+                    ? `${officialProvider} • Sorted nearest`
+                    : "Sorted by nearest"}
+                </span>
               </div>
 
               {filteredListings.length === 0 ? (
@@ -588,8 +741,14 @@ export default function RentItDashboard() {
                     listing={listing}
                     distanceMeters={listing.distanceMeters}
                     isSelected={selectedListing?.id === listing.id}
+                    isSaved={Array.isArray(savedSpotIds) && savedSpotIds.includes(listing.id)}
+                    onToggleSave={() => toggleSaveSpot(listing.id)}
                     onSelect={() => {
                       setSelectedListing(listing);
+                    }}
+                    onOpenDetails={() => {
+                      setSelectedListing(listing);
+                      setIsDetailsOpen(true);
                     }}
                     onChat={() => setChatListing(listing)}
                     onCall={() => setCallListing(listing)}
@@ -612,9 +771,12 @@ export default function RentItDashboard() {
                 }}
                 searchCoords={searchCoords}
                 onCoordsChange={(coords) => applyCoordinates(coords, coords.locality || "Selected Location", coords.isLiveLocation)}
+                onMapViewportChange={handleMapViewportChange}
                 userLocation={userLocation}
                 onLocateUser={handleTriggerGeolocation}
                 onGetDirections={handleGetDirections}
+                savedSpotIds={savedSpotIds}
+                onToggleSave={toggleSaveSpot}
                 activeRoute={activeRoute}
                 onClearRoute={() => setActiveRoute(null)}
               />
@@ -639,6 +801,8 @@ export default function RentItDashboard() {
               userLocation={userLocation}
               onLocateUser={handleTriggerGeolocation}
               onGetDirections={handleGetDirections}
+              savedSpotIds={savedSpotIds}
+              onToggleSave={toggleSaveSpot}
               activeRoute={activeRoute}
               onClearRoute={() => setActiveRoute(null)}
             />
@@ -659,8 +823,14 @@ export default function RentItDashboard() {
                   listing={listing}
                   distanceMeters={listing.distanceMeters}
                   isSelected={selectedListing?.id === listing.id}
+                  isSaved={Array.isArray(savedSpotIds) && savedSpotIds.includes(listing.id)}
+                  onToggleSave={() => toggleSaveSpot(listing.id)}
                   onSelect={() => {
                     setSelectedListing(listing);
+                  }}
+                  onOpenDetails={() => {
+                    setSelectedListing(listing);
+                    setIsDetailsOpen(true);
                   }}
                   onChat={() => setChatListing(listing)}
                   onCall={() => setCallListing(listing)}
@@ -684,6 +854,8 @@ export default function RentItDashboard() {
       <ParkingDetailsModal
         isOpen={isDetailsOpen && !!selectedListing}
         listing={selectedListing}
+        isSaved={Array.isArray(savedSpotIds) && !!selectedListing && savedSpotIds.includes(selectedListing.id)}
+        onToggleSave={(l) => toggleSaveSpot(l.id)}
         onClose={() => setIsDetailsOpen(false)}
         onChat={(l) => setChatListing(l)}
         onCall={(l) => setCallListing(l)}

@@ -18,9 +18,11 @@ import {
   Bike,
   Footprints,
   Server,
-  Activity
+  Activity,
+  Bookmark
 } from "lucide-react";
 import atlasMaps, { ATLAS_MAP_STYLES, ATLAS_TILE_STYLES } from "../services/atlasMapsClient";
+import { buildGoogleMapsNavigateUrl } from "../services/officialParkingService";
 import {
   escapeHtml,
   isValidCoordinate,
@@ -39,6 +41,8 @@ export default function InteractiveMap({
   userLocation,
   onGetDirections,
   onLocateUser,
+  savedSpotIds = [],
+  onToggleSave,
   activeRoute: externalRoute,
   onClearRoute
 }) {
@@ -208,23 +212,41 @@ export default function InteractiveMap({
       if (!isValidCoordinate(listing?.lat, listing?.lng)) return;
       const isSelected = selectedListing?.id === listing.id;
       const isAvailable = listing.isAvailable;
+      const isOfficial = Boolean(listing.isVerifiedOfficial);
       const safePrice = escapeHtml(String(clampNumber(listing.hourlyPrice, 0, 100000, 0)));
 
-      let pinBg = "bg-gradient-to-r from-parkit-royal to-parkit-sky";
+      let pinBg = isOfficial
+        ? "bg-gradient-to-r from-indigo-600 to-emerald-600"
+        : "bg-gradient-to-r from-parkit-royal to-parkit-sky";
       let pinBorder = "border-white";
       let pulseRing = "";
-      let pointerColor = "bg-[#0752B5]";
+      let pointerColor = isOfficial ? "bg-indigo-700" : "bg-[#0752B5]";
 
       if (isSelected) {
-        pinBg = "bg-gradient-to-r from-emerald-600 to-parkit-green";
-        pinBorder = "border-white ring-4 ring-emerald-400/50 scale-110";
+        pinBg = isOfficial
+          ? "bg-gradient-to-r from-indigo-700 to-emerald-500"
+          : "bg-gradient-to-r from-emerald-600 to-parkit-green";
+        pinBorder = isOfficial
+          ? "border-white ring-4 ring-indigo-300/60 scale-110"
+          : "border-white ring-4 ring-emerald-400/50 scale-110";
         pulseRing = '<div class="absolute -inset-2 rounded-full bg-emerald-400/40 animate-ping pointer-events-none"></div>';
-        pointerColor = "bg-emerald-600";
+        pointerColor = isOfficial ? "bg-indigo-700" : "bg-emerald-600";
       } else if (!isAvailable) {
         pinBg = "bg-slate-400";
         pinBorder = "border-slate-200";
         pointerColor = "bg-slate-500";
       }
+
+      const officialLabel =
+        listing.source === "google_maps"
+          ? "G-Maps"
+          : listing.officialMeta?.feeStatus === "Free"
+          ? "Free P"
+          : "Official";
+
+      const badgeContent = isOfficial
+        ? `<span class="w-4 h-4 rounded-md bg-white/25 flex items-center justify-center font-black text-[10px]">P</span><span>${escapeHtml(officialLabel)}</span>`
+        : `<span>₹${safePrice}</span><span class="text-[9px] font-semibold opacity-90">/hr</span>`;
 
       const iconHtml = `
         <div class="custom-marker relative cursor-pointer group transition-all duration-200 ${
@@ -233,8 +255,7 @@ export default function InteractiveMap({
           ${pulseRing}
           <div class="px-2.5 py-1.5 rounded-xl ${pinBg} ${pinBorder} border-2 shadow-xl text-white font-black text-xs flex items-center gap-1.5 whitespace-nowrap">
             ${isSelected ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>' : ""}
-            <span>₹${safePrice}</span>
-            <span class="text-[9px] font-semibold opacity-90">/hr</span>
+            ${badgeContent}
           </div>
           <div class="w-2.5 h-2.5 ${pointerColor} rotate-45 mx-auto -mt-1 shadow-sm"></div>
         </div>
@@ -243,8 +264,8 @@ export default function InteractiveMap({
       const customIcon = L.divIcon({
         className: "leaflet-custom-pin",
         html: iconHtml,
-        iconSize: [72, 36],
-        iconAnchor: [36, 32]
+        iconSize: isOfficial ? [86, 36] : [72, 36],
+        iconAnchor: isOfficial ? [43, 32] : [36, 32]
       });
 
       const marker = L.marker([listing.lat, listing.lng], {
@@ -652,7 +673,7 @@ export default function InteractiveMap({
 
       {/* Selected Listing Floating Quick Info Preview Card (Only when not showing active route) */}
       {selectedListing && !activeRoute && (
-        <div className="absolute bottom-4 left-4 right-4 md:left-6 md:right-auto md:w-96 z-20 bg-white rounded-2xl p-4 shadow-2xl border border-slate-200/90 animate-fadeIn">
+        <div className="absolute bottom-4 left-4 right-4 md:left-6 md:right-auto md:w-[400px] z-20 bg-white rounded-2xl p-4 shadow-2xl border border-slate-200/90 animate-fadeIn">
           <div className="flex gap-3">
             <img
               src={sanitizeImageUrl(selectedListing.image)}
@@ -660,14 +681,44 @@ export default function InteractiveMap({
               className="w-20 h-20 rounded-xl object-cover flex-shrink-0"
             />
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-parkit-royal">
-                  {selectedListing.category}
-                </span>
-                <span className="text-base font-black text-parkit-royal">
-                  ₹{selectedListing.hourlyPrice}
-                  <span className="text-xs font-normal text-slate-400">/hr</span>
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                {selectedListing.isVerifiedOfficial ? (
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-gradient-to-r from-indigo-600 to-emerald-600 text-white">
+                    {selectedListing.source === "google_maps" ? "Google Maps Official" : "Official Lot"}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-parkit-royal">
+                    {selectedListing.category}
+                  </span>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  {onToggleSave && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleSave(selectedListing.id)}
+                      className={`p-1 rounded-lg border transition cursor-pointer ${
+                        Array.isArray(savedSpotIds) && savedSpotIds.includes(selectedListing.id)
+                          ? "bg-amber-50 border-amber-300 text-amber-600"
+                          : "bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-700"
+                      }`}
+                      title="Bookmark spot"
+                    >
+                      <Bookmark className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {selectedListing.isVerifiedOfficial ? (
+                    <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                      {selectedListing.officialMeta?.feeStatus || "Public"}
+                    </span>
+                  ) : (
+                    <span className="text-base font-black text-parkit-royal">
+                      ₹{selectedListing.hourlyPrice}
+                      <span className="text-xs font-normal text-slate-400">/hr</span>
+                    </span>
+                  )}
+                </div>
               </div>
               <h4 className="text-sm font-bold text-parkit-dark truncate mt-1">
                 {selectedListing.title}
@@ -685,30 +736,64 @@ export default function InteractiveMap({
                     ? `${atlasMaps.calculateHaversine(searchCoords.lat, searchCoords.lng, selectedListing.lat, selectedListing.lng).distanceKm} km away`
                     : "Near You"}
                 </span>
-                <span className="text-emerald-600 font-bold flex items-center gap-0.5">
-                  ★ {selectedListing.rating} ({selectedListing.reviewCount})
-                </span>
+                {selectedListing.isVerifiedOfficial ? (
+                  <span className="text-indigo-700 font-bold truncate">
+                    {selectedListing.officialMeta?.parkingType || "Public Garage"}
+                  </span>
+                ) : (
+                  <span className="text-emerald-600 font-bold flex items-center gap-0.5">
+                    ★ {selectedListing.rating} ({selectedListing.reviewCount})
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
-            <button
-              onClick={() => handleCalculateRoute(selectedListing)}
-              disabled={isRouting}
-              className="py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-parkit-royal text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-            >
-              <Navigation className="w-3.5 h-3.5 text-parkit-royal" />
-              <span>{isRouting ? "Calculating..." : "ATLAS Route"}</span>
-            </button>
-            <button
-              onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
-              className="py-2 px-3 rounded-xl bg-gradient-to-r from-parkit-royal to-parkit-sky hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
-            >
-              <CheckCircle className="w-3.5 h-3.5" />
-              <span>View & Book</span>
-            </button>
-          </div>
+          {selectedListing.isVerifiedOfficial ? (
+            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
+              <a
+                href={buildGoogleMapsNavigateUrl(
+                  selectedListing.lat,
+                  selectedListing.lng,
+                  selectedListing.googleMapsUri
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Navigate via Google Maps</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
+                className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 text-indigo-600" />
+                <span>View Details</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => handleCalculateRoute(selectedListing)}
+                disabled={isRouting}
+                className="py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-parkit-royal text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5 text-parkit-royal" />
+                <span>{isRouting ? "Calculating..." : "ATLAS Route"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
+                className="py-2 px-3 rounded-xl bg-gradient-to-r from-parkit-royal to-parkit-sky hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+              >
+                <CheckCircle className="w-3.5 h-3.5" />
+                <span>View & Book</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

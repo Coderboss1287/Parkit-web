@@ -3,6 +3,7 @@ import { INITIAL_SAMPLE_LISTINGS } from "../data/sampleListings";
 import { atlasMaps } from "../services/atlasMapsClient";
 import { authService } from "../services/authService";
 import { supabaseDataService } from "../services/supabaseDataService";
+import { fetchNearbyOfficialParking } from "../services/officialParkingService";
 import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
 import { useAuth } from "./AuthContext";
 import {
@@ -162,8 +163,48 @@ export function AppProvider({ children }) {
     }
     setShowAddListingState(Boolean(open));
   };
-  // User live geolocation state
+  // User live geolocation state & nearby official/Google Maps parking cache state
   const [userLocation, setUserLocation] = useState(null);
+  const [officialListings, setOfficialListings] = useState([]);
+  const [officialProvider, setOfficialProvider] = useState("");
+  const [isLoadingOfficialSpots, setIsLoadingOfficialSpots] = useState(false);
+  const [savedSpotIds, setSavedSpotIds] = useState([]);
+
+  const loadNearbyOfficialParking = React.useCallback(async (coords, radiusMeters = 3000) => {
+    if (!coords || !isValidCoordinate(coords.lat, coords.lng)) return [];
+    setIsLoadingOfficialSpots(true);
+    try {
+      const res = await fetchNearbyOfficialParking({
+        lat: coords.lat,
+        lng: coords.lng,
+        radiusMeters
+      });
+      setOfficialListings(Array.isArray(res.spots) ? res.spots : []);
+      setOfficialProvider(res.provider || "");
+      return res.spots || [];
+    } catch {
+      return [];
+    } finally {
+      setIsLoadingOfficialSpots(false);
+    }
+  }, []);
+
+  const toggleSaveSpot = (spotId) => {
+    if (!user?.id) {
+      requireAuthenticatedModal("login");
+      return;
+    }
+    const cleanId = sanitizeText(spotId, { maxLength: 96 });
+    if (!cleanId) return;
+    setSavedSpotIds((prev) => {
+      const exists = prev.includes(cleanId);
+      const next = exists ? prev.filter((id) => id !== cleanId) : [...prev, cleanId];
+      try {
+        localStorage.setItem(`parkit_saved_spots_${user.id}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Helper to cleanly merge/update dynamically generated nearby listings without duplicates
   const setNearbyDynamicSpots = (spots) => {
@@ -261,6 +302,7 @@ export function AppProvider({ children }) {
     if (!authLoading && !userId) {
       setBookings([]);
       setMessages({});
+      setSavedSpotIds([]);
       setBookingListingState(null);
       setChatListingState(null);
       setCallListingState(null);
@@ -273,6 +315,14 @@ export function AppProvider({ children }) {
       if (activeMode !== "landing") {
         setActiveMode("landing");
       }
+    } else if (userId) {
+      try {
+        const rawSaved = localStorage.getItem(`parkit_saved_spots_${userId}`);
+        if (rawSaved) {
+          const parsed = JSON.parse(rawSaved);
+          if (Array.isArray(parsed)) setSavedSpotIds(parsed);
+        }
+      } catch {}
     }
   }, [authLoading, userId, activeMode]);
 
@@ -853,7 +903,13 @@ export function AppProvider({ children }) {
         setShowAIAssistant,
         userLocation,
         setUserLocation,
-        setNearbyDynamicSpots
+        setNearbyDynamicSpots,
+        officialListings,
+        officialProvider,
+        isLoadingOfficialSpots,
+        loadNearbyOfficialParking,
+        savedSpotIds,
+        toggleSaveSpot
       }}
     >
       {children}
