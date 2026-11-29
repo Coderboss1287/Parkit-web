@@ -230,18 +230,18 @@ export function getDistanceMeters(lat1, lng1, lat2, lng2) {
 }
 
 /**
- * Computes spatial zone centers around user coordinates using concentric ring math.
+ * Computes spatial zone centers around user coordinates for balanced area coverage.
  *
  * @param {number} centerLat
  * @param {number} centerLng
  * @param {number} gridRadiusKm - inner zone radius (~0.6 km)
- * @returns {Array} Array of 19 spatial zone descriptors
+ * @returns {Array} Array of spatial zone descriptors
  */
 export function getSpatialRingCenters(centerLat, centerLng, gridRadiusKm = 0.6) {
   const cells = [];
   const cosLat = Math.cos((centerLat * Math.PI) / 180);
 
-  // 1. Center Zone (Ring 0)
+  // 1. Immediate center zone
   cells.push({
     id: "grid-0-0",
     ring: 0,
@@ -252,7 +252,7 @@ export function getSpatialRingCenters(centerLat, centerLng, gridRadiusKm = 0.6) 
     radiusKm: gridRadiusKm
   });
 
-  // 2. Inner Proximity Ring (Ring 1 — 6 zones at ~0.6 km radius)
+  // 2. Inner proximity tier (~0.6 km radius)
   const ring1Angles = [0, 60, 120, 180, 240, 300];
   ring1Angles.forEach((angleDeg, i) => {
     const angleRad = (angleDeg * Math.PI) / 180;
@@ -269,7 +269,7 @@ export function getSpatialRingCenters(centerLat, centerLng, gridRadiusKm = 0.6) 
     });
   });
 
-  // 3. Outer Proximity Ring (Ring 2 — 12 zones at ~1.5 km radius)
+  // 3. Outer neighborhood tier (~1.5 km radius)
   const axialDirections = [
     { q: 1, r: -1 },
     { q: 1, r: 0 },
@@ -411,7 +411,7 @@ export async function fetchOsmParkingSpots(userLat, userLng, radiusMeters = 2500
 
 /**
  * Spatial Proximity Search Engine
- * Discovers and allocates parking across local proximity rings for balanced coverage.
+ * Discovers and allocates parking across local proximity tiers for balanced coverage.
  *
  * @param {number} userLat
  * @param {number} userLng

@@ -25,8 +25,8 @@ import { PARKING_CATEGORIES, LOCALITIES_MUMBAI } from "../data/categories";
 
 const FAQ_ITEMS = [
   {
-    q: "How does Smart Location Search find parking?",
-    a: "PARKIT uses a proprietary multi-zone spatial discovery engine. When you search, it checks your immediate vicinity first and seamlessly expands outward across nearby proximity zones to locate the closest available, verified spot."
+    q: "How does PARKIT find the closest parking spot?",
+    a: "When you enter a destination or tap Auto-Locate, PARKIT's real-time location engine scans your immediate 50m zone and automatically expands outward across your neighborhood to pinpoint the closest available, verified parking spot."
   },
   {
     q: "Can I chat with the parking space owner before booking?",
@@ -281,9 +281,9 @@ export default function LandingPage() {
                     1
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">Smart Location Search</h4>
+                    <h4 className="text-sm font-bold text-parkit-dark">Search Smart Location</h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Select your city or use GPS. Our precision area scan checks nearby proximity zones to find the closest available space.
+                      Select your city or use live GPS. Our smart discovery engine instantly scans your surrounding area to find the nearest available space.
                     </p>
                   </div>
                 </div>
