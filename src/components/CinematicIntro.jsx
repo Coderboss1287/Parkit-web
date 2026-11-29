@@ -33,7 +33,7 @@ export default function CinematicIntro({ onComplete }) {
         />
       </div>
 
-      {/* Floating Animated Hexagonal Rings */}
+      {/* Floating Animated Proximity Rings */}
       <motion.div
         animate={{ rotate: 360 }}
         transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
@@ -46,7 +46,7 @@ export default function CinematicIntro({ onComplete }) {
       />
 
       <div className="relative z-10 flex flex-col items-center text-center px-4 sm:px-6 w-full max-w-lg">
-        {/* Animated Pin Drop into Hexagon Shield */}
+        {/* Animated Pin Drop into Shield */}
         <div className="relative mb-5 sm:mb-6">
           <motion.div
             initial={{ scale: 0, rotate: -45, y: -80 }}

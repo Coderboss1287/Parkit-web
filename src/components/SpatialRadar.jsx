@@ -1,29 +1,22 @@
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import React from "react";
 import {
   Radar,
   Play,
   Square,
-  RefreshCw,
   PlusCircle,
   CheckCircle2,
-  AlertCircle,
-  Layers,
-  Sparkles,
-  MapPin
+  Layers
 } from "lucide-react";
 
-export default function HexagonalRadar({
+export default function SpatialRadar({
   isSearching,
   currentRing,
-  maxRings,
   maxRadiusMeters,
   onMaxRadiusChange,
   onStartSearch,
   onStopSearch,
   onExpandRings,
-  foundCount,
-  ringsSummary = []
+  foundCount
 }) {
   return (
     <div className="bg-white rounded-3xl p-5 shadow-premium border border-slate-200/90 relative overflow-hidden">
@@ -35,13 +28,13 @@ export default function HexagonalRadar({
           </div>
           <div>
             <h3 className="text-sm font-black text-parkit-dark flex items-center gap-1.5">
-              <span>H3 Hexagonal Proximity Radar</span>
+              <span>Smart Spatial Proximity Radar</span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold uppercase border border-emerald-200">
                 Core Engine
               </span>
             </h3>
             <p className="text-[11px] text-slate-500">
-              Concentric geometric search expanding ring-by-ring (Ring 0 → Ring 3)
+              Multi-zone precision area scan expanding ring-by-ring
             </p>
           </div>
         </div>
@@ -76,7 +69,7 @@ export default function HexagonalRadar({
               </div>
               <div>
                 <p className="text-xs font-bold text-parkit-royal">
-                  Searching nearby parking... Scanning Ring {currentRing}
+                  Searching nearby parking... Scanning Zone {currentRing}
                 </p>
                 <p className="text-[11px] text-slate-500">
                   Checking availability against vehicle type, category and schedule
@@ -99,12 +92,12 @@ export default function HexagonalRadar({
                 <p className="text-xs font-bold text-slate-800">
                   {foundCount > 0
                     ? `Found ${foundCount} verified parking spot(s) nearby!`
-                    : "Ready to scan surrounding hexagonal zones"}
+                    : "Ready for precision area scan"}
                 </p>
                 <p className="text-[11px] text-slate-500">
                   {foundCount > 0
                     ? "Click any map marker or card to inspect details and pre-booking chat"
-                    : "Initiate spiral expansion from your location"}
+                    : "Initiate instant nearby parking discovery from your location"}
                 </p>
               </div>
             </div>
@@ -115,13 +108,13 @@ export default function HexagonalRadar({
                 className="px-4 py-2 bg-gradient-to-r from-parkit-royal to-parkit-sky hover:opacity-95 text-white text-xs font-extrabold rounded-xl transition shadow-md shadow-blue-500/20 flex items-center gap-1.5"
               >
                 <Play className="w-3 h-3 fill-white" />
-                <span>Scan Hex Rings</span>
+                <span>Scan Nearby Area</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Ring Expansion Step Indicators */}
+        {/* Proximity Zone Expansion Indicators */}
         <div className="grid grid-cols-4 gap-2 mt-3">
           {[0, 1, 2, 3].map((ringNum) => {
             const cellCount = ringNum === 0 ? 1 : ringNum * 6;
@@ -149,9 +142,9 @@ export default function HexagonalRadar({
                         : "text-slate-400"
                     }
                   >
-                    Ring {ringNum}
+                    Zone {ringNum}
                   </span>
-                  <span className="text-slate-400 font-medium">{cellCount} hex</span>
+                  <span className="text-slate-400 font-medium">{cellCount} pts</span>
                 </div>
                 <div className="text-[11px] font-bold">
                   {isCurrent && <span className="text-parkit-sky animate-pulse">Scanning...</span>}
@@ -164,11 +157,11 @@ export default function HexagonalRadar({
         </div>
       </div>
 
-      {/* Show More Nearby Parking (Extends into next ring) */}
+      {/* Show More Nearby Parking */}
       <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
         <span className="text-slate-500 font-medium flex items-center gap-1.5">
           <Layers className="w-3.5 h-3.5 text-parkit-sky" />
-          <span>Hexagon zone diameter: <strong>50m</strong> (H3 resolution standard)</span>
+          <span>Precision scan zone radius: <strong>50m</strong></span>
         </span>
 
         <button

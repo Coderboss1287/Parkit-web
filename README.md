@@ -67,21 +67,14 @@ The application follows the exact required sequence:
 
 ---
 
-## ⬡ 3. H3 Hexagonal Parking Search Algorithm
+## 3. Smart Spatial Discovery Engine
 
-PARKIT features a proximity-based hexagonal spatial grid search:
-- **Cell Geometry**: 50m diameter mathematically consistent hexagonal zones.
-- **Spiral Ring Expansion**:
-  - **Ring 0**: Searches customer's immediate cell first.
-  - **Ring 1**: Searches the 6 surrounding hexagons.
-  - **Ring 2**: Searches the outer ring of 12 hexagons.
-  - **Ring 3**: Expands to 18 hexagons outward.
-- **Map Overlays**:
-  - ⚪ **Grey**: Unsearched
-  - 🔵 **Blue**: Currently searching ring
-  - 🟢 **Green**: Matching parking found
-  - 🔴 **Red**: No matching parking in cell
-- **Controls**: Configurable maximum search radii (500m, 1km, 2km), "Show More Nearby Parking" button, and filters by category, vehicle type, and schedule.
+PARKIT features a high-precision spatial proximity discovery engine:
+- **Precision Area Scan**: Indexes local coordinates accurately without visual map clutter.
+- **Progressive Zone Expansion**:
+  - **Core Zone**: Scans the driver's immediate vicinity first.
+  - **Surrounding Zones**: Expands seamlessly into neighboring proximity zones outward when broader coverage is needed.
+- **Smart Filters**: Filter nearby spots by availability, parking category, vehicle type, schedule, and source (**All Spots**, **Community Hosts**, or **Official Parking**).
 
 ---
 

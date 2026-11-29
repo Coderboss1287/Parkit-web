@@ -5,7 +5,7 @@
  */
 
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
+import { getGlobalSpatialIndex } from "../utils/spatialSearch";
 import {
   sanitizeText,
   sanitizeImageUrl,
@@ -30,7 +30,7 @@ function normalizeListingRecord(row) {
     lng,
     latitude: lat,
     longitude: lng,
-    hexCell: schedule.hexCell || getGlobalHexSpatialIndex(lat, lng),
+    spatialCell: schedule.spatialCell || getGlobalSpatialIndex(lat, lng),
     hourlyPrice: Number(row.hourly_price ?? row.hourlyPrice ?? 50),
     dailyPrice: row.daily_price !== undefined ? Number(row.daily_price) : row.dailyPrice,
     monthlyPrice: row.monthly_price !== undefined ? Number(row.monthly_price) : row.monthlyPrice,
@@ -178,7 +178,7 @@ export const supabaseDataService = {
 
       const cleanLat = Number(parsedLat.toFixed(6));
       const cleanLng = Number(parsedLng.toFixed(6));
-      const hexCell = listingData.hexCell || getGlobalHexSpatialIndex(cleanLat, cleanLng);
+      const spatialCell = listingData.spatialCell || getGlobalSpatialIndex(cleanLat, cleanLng);
 
       const cleanTitle = sanitizeText(listingData.title, { maxLength: 100 });
       const cleanLocality = sanitizeText(listingData.locality, { maxLength: 120 });
@@ -189,7 +189,7 @@ export const supabaseDataService = {
 
       const scheduleWithSpatial = {
         ...(listingData.schedule || {}),
-        hexCell
+        spatialCell
       };
 
       const ownerName = sanitizeText(
@@ -379,7 +379,7 @@ export const supabaseDataService = {
       const lng = isValidCoordinate(fallbackListing.lat, fallbackListing.lng)
         ? parseFloat(fallbackListing.lng)
         : 72.8777;
-      const hexCell = fallbackListing.hexCell || getGlobalHexSpatialIndex(lat, lng);
+      const spatialCell = fallbackListing.spatialCell || getGlobalSpatialIndex(lat, lng);
 
       const { error: insertListingErr } = await supabase.from("listings").insert({
         id: listingId,
@@ -402,7 +402,7 @@ export const supabaseDataService = {
         has_valet: Boolean(fallbackListing.hasValet),
         is_available: true,
         image: sanitizeImageUrl(fallbackListing.image),
-        schedule: { ...(fallbackListing.schedule || {}), hexCell },
+        schedule: { ...(fallbackListing.schedule || {}), spatialCell },
         owner: fallbackListing.owner || { name: "Verified Host", phone: "+91 98200 •••••", verified: true },
         owner_id: null,
         description: sanitizeText(fallbackListing.description || "", { maxLength: 500, allowNewlines: true })

@@ -20,7 +20,7 @@ import {
   MAJOR_INDIAN_HUBS
 } from "../data/categories";
 import { calculateSuggestedPrice } from "../utils/pricingEngine";
-import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
+import { getGlobalSpatialIndex } from "../utils/spatialSearch";
 import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
 import {
   sanitizeText,
@@ -563,7 +563,7 @@ export default function AddListingModal({ isOpen, onClose }) {
     }
   };
 
-  // Final Form Submission: clean float coordinates & hexagonal spatial indexing synced directly
+  // Final Form Submission: clean float coordinates & spatial indexing synced directly
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -601,8 +601,8 @@ export default function AddListingModal({ isOpen, onClose }) {
     const exactLat = Number(parsedLat.toFixed(6));
     const exactLng = Number(parsedLng.toFixed(6));
 
-    // Index into PARKIT Hexagonal Spatial Grid without any random offset
-    const hexCell = getGlobalHexSpatialIndex(exactLat, exactLng);
+    // Index into PARKIT Spatial Grid without any random offset
+    const spatialCell = getGlobalSpatialIndex(exactLat, exactLng);
     const safeHourly = clampNumber(formData.hourlyPrice, 20, 50000, 50);
     const safeDaily = clampNumber(formData.dailyPrice, 150, 500000, safeHourly * 8);
     const safeMonthly = clampNumber(formData.monthlyPrice, 1000, 5000000, safeHourly * 120);
@@ -619,7 +619,7 @@ export default function AddListingModal({ isOpen, onClose }) {
         lng: exactLng,
         latitude: exactLat,
         longitude: exactLng,
-        hexCell,
+        spatialCell,
         hourlyPrice: safeHourly,
         dailyPrice: safeDaily,
         monthlyPrice: safeMonthly,
@@ -637,7 +637,7 @@ export default function AddListingModal({ isOpen, onClose }) {
           recurringDays: formData.recurringDays,
           blockedDates: [],
           blockedSlots: [],
-          hexCell
+          spatialCell
         },
         description: cleanDescription
       });

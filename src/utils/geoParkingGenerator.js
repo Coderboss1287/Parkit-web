@@ -1,4 +1,4 @@
-import { calculateHaversineDistanceKm } from "./hexagonalSearch";
+import { calculateHaversineDistanceKm } from "./spatialSearch";
 
 // Curated high quality parking facility imagery
 const PARKING_IMAGES = [

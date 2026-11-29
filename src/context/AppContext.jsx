@@ -4,7 +4,7 @@ import { atlasMaps } from "../services/atlasMapsClient";
 import { authService } from "../services/authService";
 import { supabaseDataService } from "../services/supabaseDataService";
 import { fetchNearbyOfficialParking } from "../services/officialParkingService";
-import { getGlobalHexSpatialIndex } from "../utils/hexagonalSearch";
+import { getGlobalSpatialIndex } from "../utils/spatialSearch";
 import { useAuth } from "./AuthContext";
 import {
   sanitizeText,
@@ -512,7 +512,7 @@ export function AppProvider({ children }) {
 
     const cleanLat = Number(parsedLat.toFixed(6));
     const cleanLng = Number(parsedLng.toFixed(6));
-    const hexCell = newListingData.hexCell || getGlobalHexSpatialIndex(cleanLat, cleanLng);
+    const spatialCell = newListingData.spatialCell || getGlobalSpatialIndex(cleanLat, cleanLng);
 
     const cleanTitle = sanitizeText(newListingData.title, { maxLength: 100 });
     const cleanLocality = sanitizeText(newListingData.locality, { maxLength: 120 });
@@ -545,11 +545,11 @@ export function AppProvider({ children }) {
       lng: cleanLng,
       latitude: cleanLat,
       longitude: cleanLng,
-      hexCell,
+      spatialCell,
       ownerId: verifiedUser.id,
       schedule: {
         ...(newListingData.schedule || {}),
-        hexCell
+        spatialCell
       },
       rating: 5.0,
       reviewCount: 1,
@@ -579,7 +579,7 @@ export function AppProvider({ children }) {
 
     // 2. Fallback to atlasMaps backend
     try {
-      const { latitude: _latDup, longitude: _lngDup, hexCell: _hc, ownerId: _oi, ...backendSafeListing } = localListing;
+      const { latitude: _latDup, longitude: _lngDup, spatialCell: _sc, ownerId: _oi, ...backendSafeListing } = localListing;
       const createdInDb = await atlasMaps.createListing({
         ...backendSafeListing,
         hourlyPrice,
@@ -596,7 +596,7 @@ export function AppProvider({ children }) {
           lng: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lng) : cleanLng,
           latitude: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lat) : cleanLat,
           longitude: isValidCoordinate(createdInDb.lat, createdInDb.lng) ? parseFloat(createdInDb.lng) : cleanLng,
-          hexCell: createdInDb.schedule?.hexCell || hexCell
+          spatialCell: createdInDb.schedule?.spatialCell || spatialCell
         };
         setListings((prev) =>
           prev.map((item) => (item.id === listingId ? normalizedDb : item))

@@ -25,8 +25,8 @@ import { PARKING_CATEGORIES, LOCALITIES_MUMBAI } from "../data/categories";
 
 const FAQ_ITEMS = [
   {
-    q: "How does the Hexagonal Parking Search work?",
-    a: "PARKIT uses the Uber H3 hexagonal spatial indexing system. When you search, the engine checks Ring 0 (your immediate 50m zone), expanding outward into Ring 1 (6 surrounding hexagons), Ring 2 (12 hexagons), and Ring 3 (18 hexagons) to locate the closest available, verified spot."
+    q: "How does Smart Location Search find parking?",
+    a: "PARKIT uses a proprietary multi-zone spatial discovery engine. When you search, it checks your immediate vicinity first and seamlessly expands outward across nearby proximity zones to locate the closest available, verified spot."
   },
   {
     q: "Can I chat with the parking space owner before booking?",
@@ -281,9 +281,9 @@ export default function LandingPage() {
                     1
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">Search Hexagonal Grid</h4>
+                    <h4 className="text-sm font-bold text-parkit-dark">Smart Location Search</h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Select your Mumbai locality or use GPS. The H3 radar expands concentric rings to find the nearest space.
+                      Select your city or use GPS. Our precision area scan checks nearby proximity zones to find the closest available space.
                     </p>
                   </div>
                 </div>

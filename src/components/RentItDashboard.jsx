@@ -24,7 +24,7 @@ import { useApp } from "../context/AppContext";
 import { PARKING_CATEGORIES, LOCALITIES_MUMBAI, VEHICLE_TYPES } from "../data/categories";
 import {
   calculateHaversineDistanceKm
-} from "../utils/hexagonalSearch";
+} from "../utils/spatialSearch";
 import { sanitizeText, isValidCoordinate, enforceActionCooldown } from "../utils/security";
 import InteractiveMap from "./InteractiveMap";
 import ParkingCard from "./ParkingCard";

@@ -146,7 +146,7 @@ export default function PurposeSelection() {
               {/* Badge */}
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-parkit-royal text-xs font-bold uppercase tracking-wider mb-6 border border-blue-200">
                 <Navigation className="w-3 h-3 text-parkit-sky" />
-                Hexagonal Spatial Search
+                Smart Location Search
               </div>
 
               {/* Icon Container */}

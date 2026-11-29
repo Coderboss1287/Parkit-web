@@ -6,7 +6,7 @@
  * Zero paid keys, zero quotas, cached on ~250m grid for 15 minutes in sessionStorage.
  */
 
-import { calculateHaversineDistanceKm } from "../utils/hexagonalSearch";
+import { calculateHaversineDistanceKm } from "../utils/spatialSearch";
 import { sanitizeText, isValidCoordinate, clampNumber } from "../utils/security";
 
 const OVERPASS_ENDPOINTS = [

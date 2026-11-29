@@ -1,7 +1,6 @@
 /**
- * PARKIT Invisible Hexagonal Ring Search Engine
- * Under-the-hood axial mathematical engine for balanced spatial distribution of nearby parking.
- * STRICT RULE: Zero visual hexagons rendered on the UI/Map.
+ * PARKIT Spatial Proximity Search Engine
+ * Under-the-hood axial coordinate engine for balanced spatial distribution of nearby parking.
  */
 
 // Earth radius in km and meters
@@ -223,7 +222,7 @@ export function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * Calculates distance in meters (backward compatibility)
+ * Calculates distance in meters
  */
 export function getDistanceMeters(lat1, lng1, lat2, lng2) {
   const km = calculateHaversineDistanceKm(lat1, lng1, lat2, lng2);
@@ -231,50 +230,46 @@ export function getDistanceMeters(lat1, lng1, lat2, lng2) {
 }
 
 /**
- * Computes invisible hexagonal cell centers around user coordinates using axial math.
- * Ring 0: Center Cell [userLat, userLng]
- * Ring 1: 6 cells at ~0.6 km radius spaced at exact 60° angular intervals (0°, 60°, 120°, 180°, 240°, 300°)
- * Ring 2: 12 cells at ~1.5 km radius following hexagonal axial neighbor vectors (q, r)
+ * Computes spatial zone centers around user coordinates using concentric ring math.
  *
  * @param {number} centerLat
  * @param {number} centerLng
- * @param {number} hexRadiusKm - inner hex cell radius (~0.6 km)
- * @returns {Array} Array of 19 invisible hex cell center descriptors
+ * @param {number} gridRadiusKm - inner zone radius (~0.6 km)
+ * @returns {Array} Array of 19 spatial zone descriptors
  */
-export function getHexRingCenters(centerLat, centerLng, hexRadiusKm = 0.6) {
+export function getSpatialRingCenters(centerLat, centerLng, gridRadiusKm = 0.6) {
   const cells = [];
   const cosLat = Math.cos((centerLat * Math.PI) / 180);
 
-  // 1. Center Cell (Ring 0)
+  // 1. Center Zone (Ring 0)
   cells.push({
-    id: "hex-0-0",
+    id: "grid-0-0",
     ring: 0,
     q: 0,
     r: 0,
     lat: centerLat,
     lng: centerLng,
-    radiusKm: hexRadiusKm
+    radiusKm: gridRadiusKm
   });
 
-  // 2. Inner Hex Ring (Ring 1 — 6 cells at ~0.6 km radius, exact 60° intervals)
+  // 2. Inner Proximity Ring (Ring 1 — 6 zones at ~0.6 km radius)
   const ring1Angles = [0, 60, 120, 180, 240, 300];
   ring1Angles.forEach((angleDeg, i) => {
     const angleRad = (angleDeg * Math.PI) / 180;
-    const dLat = (hexRadiusKm * Math.cos(angleRad)) / 111.32;
-    const dLng = (hexRadiusKm * Math.sin(angleRad)) / (111.32 * cosLat);
+    const dLat = (gridRadiusKm * Math.cos(angleRad)) / 111.32;
+    const dLng = (gridRadiusKm * Math.sin(angleRad)) / (111.32 * cosLat);
 
     cells.push({
-      id: `hex-1-${i}`,
+      id: `grid-1-${i}`,
       ring: 1,
       angle: angleDeg,
       lat: parseFloat((centerLat + dLat).toFixed(6)),
       lng: parseFloat((centerLng + dLng).toFixed(6)),
-      radiusKm: hexRadiusKm
+      radiusKm: gridRadiusKm
     });
   });
 
-  // 3. Outer Hex Ring (Ring 2 — 12 cells at ~1.5 km radius following axial neighbor vectors)
-  // Axial neighbor unit step vectors in hexagonal lattice
+  // 3. Outer Proximity Ring (Ring 2 — 12 zones at ~1.5 km radius)
   const axialDirections = [
     { q: 1, r: -1 },
     { q: 1, r: 0 },
@@ -284,29 +279,26 @@ export function getHexRingCenters(centerLat, centerLng, hexRadiusKm = 0.6) {
     { q: 0, r: -1 }
   ];
 
-  // Start at axial coordinate (0, -2) on ring 2
   let currentQ = 0;
   let currentR = -2;
   let ring2Index = 0;
 
   for (let side = 0; side < 6; side++) {
     for (let step = 0; step < 2; step++) {
-      // Axial to Cartesian offset in km
-      const posX = hexRadiusKm * Math.sqrt(3) * (currentQ + currentR / 2);
-      const posY = hexRadiusKm * 1.5 * currentR;
+      const posX = gridRadiusKm * Math.sqrt(3) * (currentQ + currentR / 2);
+      const posY = gridRadiusKm * 1.5 * currentR;
 
-      // Convert to lat/lng offsets
       const dLat = posY / 111.32;
       const dLng = posX / (111.32 * cosLat);
 
       cells.push({
-        id: `hex-2-${ring2Index}`,
+        id: `grid-2-${ring2Index}`,
         ring: 2,
         q: currentQ,
         r: currentR,
         lat: parseFloat((centerLat + dLat).toFixed(6)),
         lng: parseFloat((centerLng + dLng).toFixed(6)),
-        radiusKm: hexRadiusKm
+        radiusKm: gridRadiusKm
       });
 
       ring2Index++;
@@ -319,17 +311,17 @@ export function getHexRingCenters(centerLat, centerLng, hexRadiusKm = 0.6) {
 }
 
 /**
- * Buckets any (lat, lng) into its nearest invisible hex cell center
+ * Maps any (lat, lng) into its nearest spatial zone center
  */
-export function latLngToHex(lat, lng, hexCells) {
-  let nearestCell = hexCells[0];
+export function latLngToSpatialCell(lat, lng, gridCells) {
+  let nearestCell = gridCells[0];
   let minDistance = Infinity;
 
-  for (let i = 0; i < hexCells.length; i++) {
-    const dist = calculateHaversineDistanceKm(lat, lng, hexCells[i].lat, hexCells[i].lng);
+  for (let i = 0; i < gridCells.length; i++) {
+    const dist = calculateHaversineDistanceKm(lat, lng, gridCells[i].lat, gridCells[i].lng);
     if (dist < minDistance) {
       minDistance = dist;
-      nearestCell = hexCells[i];
+      nearestCell = gridCells[i];
     }
   }
 
@@ -337,15 +329,15 @@ export function latLngToHex(lat, lng, hexCells) {
 }
 
 /**
- * Computes deterministic global axial hexagonal grid coordinates (q, r) and cellId
- * for any float [lat, lng] across India (aligned with PARKIT 0.6 km hex lattice).
+ * Computes deterministic spatial grid coordinates and cellId
+ * for any float [lat, lng] across India.
  */
-export function getGlobalHexSpatialIndex(lat, lng, hexRadiusKm = 0.6) {
+export function getGlobalSpatialIndex(lat, lng, gridRadiusKm = 0.6) {
   const numLat = Number(parseFloat(lat));
   const numLng = Number(parseFloat(lng));
   if (!Number.isFinite(numLat) || !Number.isFinite(numLng)) return null;
 
-  // India geographic origin (20.5937° N, 78.9629° E) keeps float offsets tight
+  // India geographic reference origin keeps float offsets tight
   const originLat = 20.5937;
   const originLng = 78.9629;
   const cosOrigin = Math.cos((originLat * Math.PI) / 180);
@@ -353,8 +345,8 @@ export function getGlobalHexSpatialIndex(lat, lng, hexRadiusKm = 0.6) {
   const yKm = (numLat - originLat) * 111.32;
   const xKm = (numLng - originLng) * 111.32 * cosOrigin;
 
-  const qFrac = ((Math.sqrt(3) / 3) * xKm - (1 / 3) * yKm) / hexRadiusKm;
-  const rFrac = ((2 / 3) * yKm) / hexRadiusKm;
+  const qFrac = ((Math.sqrt(3) / 3) * xKm - (1 / 3) * yKm) / gridRadiusKm;
+  const rFrac = ((2 / 3) * yKm) / gridRadiusKm;
   const sFrac = -qFrac - rFrac;
 
   let q = Math.round(qFrac);
@@ -372,10 +364,10 @@ export function getGlobalHexSpatialIndex(lat, lng, hexRadiusKm = 0.6) {
   }
 
   return {
-    cellId: `hex-in-${q}_${r}`,
+    cellId: `grid-in-${q}_${r}`,
     q,
     r,
-    radiusKm: hexRadiusKm,
+    radiusKm: gridRadiusKm,
     lat: Number(numLat.toFixed(6)),
     lng: Number(numLng.toFixed(6))
   };
@@ -411,35 +403,34 @@ export async function fetchOsmParkingSpots(userLat, userLng, radiusMeters = 2500
         };
       })
       .filter((item) => item.lat !== null && item.lng !== null);
-  } catch (err) {
-    // Network timeout, CORS or offline: smoothly fall back to dynamic hex generator
+  } catch {
+    // Network timeout or offline: fall back to dynamic zone generator
     return [];
   }
 }
 
 /**
- * Invisible Hexagonal Ring Search Engine
- * Discovers and allocates parking across Ring 0, Ring 1, and Ring 2 to guarantee
- * balanced spatial distribution (no overlapping clusters and no empty gaps).
+ * Spatial Proximity Search Engine
+ * Discovers and allocates parking across local proximity rings for balanced coverage.
  *
  * @param {number} userLat
  * @param {number} userLng
  * @param {string} localityLabel
  * @returns {Promise<Array>} Array of parking spots sorted by nearest distance
  */
-export async function discoverHexBalancedParking(userLat, userLng, localityLabel = "Your Location") {
-  // 1. Generate 19 invisible hex cell centers
-  const hexCells = getHexRingCenters(userLat, userLng, 0.6);
+export async function discoverSpatialBalancedParking(userLat, userLng, localityLabel = "Your Location") {
+  // 1. Generate 19 spatial zone centers
+  const gridCells = getSpatialRingCenters(userLat, userLng, 0.6);
 
   // 2. Query OSM Overpass API in parallel (within 2500m)
   const osmSpots = await fetchOsmParkingSpots(userLat, userLng, 2500);
 
-  // 3. Bucket OSM spots into nearest invisible hex cell
+  // 3. Bucket OSM spots into nearest spatial zone
   const cellBuckets = new Map();
-  hexCells.forEach((c) => cellBuckets.set(c.id, []));
+  gridCells.forEach((c) => cellBuckets.set(c.id, []));
 
   osmSpots.forEach((spot) => {
-    const cell = latLngToHex(spot.lat, spot.lng, hexCells);
+    const cell = latLngToSpatialCell(spot.lat, spot.lng, gridCells);
     if (cell && cellBuckets.has(cell.id)) {
       cellBuckets.get(cell.id).push(spot);
     }
@@ -447,9 +438,8 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
 
   const allocatedSpots = [];
 
-  // 4. Select the best parking spot per hex cell; for empty cells, dynamically generate natural spot
-  hexCells.forEach((cell, idx) => {
-    // Skip a few outer cells if we have enough coverage to keep a tight 10-14 spot set
+  // 4. Select best parking spot per zone; for empty zones, generate balanced nearby spot
+  gridCells.forEach((cell, idx) => {
     if (cell.ring === 2 && (idx % 2 === 1 && allocatedSpots.length >= 10)) {
       return;
     }
@@ -460,7 +450,6 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
     const secondaryImg = PARKING_IMAGES[(idx + 3) % PARKING_IMAGES.length];
 
     if (bucket.length > 0) {
-      // Pick best OSM spot in this hex cell (prefer one with a name or parking tag)
       const bestOsm = bucket.find((s) => s.tags.name) || bucket[0];
       const title = bestOsm.tags.name || `${localityLabel} ${blueprint.title}`;
       const address = bestOsm.tags["addr:street"]
@@ -470,7 +459,7 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
       const distKm = calculateHaversineDistanceKm(userLat, userLng, bestOsm.lat, bestOsm.lng);
 
       allocatedSpots.push({
-        id: `pkt-hex-osm-${idx}-${bestOsm.id}`,
+        id: `pkt-grid-osm-${idx}-${bestOsm.id}`,
         title,
         category: blueprint.category,
         address,
@@ -497,7 +486,7 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
           recurringDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         },
         owner: {
-          id: `own-hex-${idx}`,
+          id: `own-grid-${idx}`,
           name: blueprint.ownerName,
           type: "Verified Host",
           phone: blueprint.ownerPhone,
@@ -511,8 +500,6 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
         distanceMeters: Math.round(distKm * 1000)
       });
     } else {
-      // Empty hex cell: dynamically generate natural parking spot anchored near hex center with street offset
-      // Pseudorandom deterministic offset ~35m - 60m for natural road-alignment
       const seed = idx + 1;
       const roadOffsetLat = (Math.sin(seed * 3.7) * 0.04) / 111.32;
       const roadOffsetLng = (Math.cos(seed * 4.9) * 0.04) / (111.32 * Math.cos((userLat * Math.PI) / 180));
@@ -522,7 +509,7 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
       const distKm = calculateHaversineDistanceKm(userLat, userLng, spotLat, spotLng);
 
       allocatedSpots.push({
-        id: `pkt-hex-gen-${idx}`,
+        id: `pkt-grid-gen-${idx}`,
         title: blueprint.title,
         category: blueprint.category,
         address: `${blueprint.addressSuffix}, ${localityLabel}`,
@@ -549,7 +536,7 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
           recurringDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         },
         owner: {
-          id: `own-hex-${idx}`,
+          id: `own-grid-${idx}`,
           name: blueprint.ownerName,
           type: "Verified Host",
           phone: blueprint.ownerPhone,
@@ -565,6 +552,6 @@ export async function discoverHexBalancedParking(userLat, userLng, localityLabel
     }
   });
 
-  // Sort by nearest distance ("Sorted by nearest")
+  // Sort by nearest distance
   return allocatedSpots.sort((a, b) => a.distanceKm - b.distanceKm);
 }
