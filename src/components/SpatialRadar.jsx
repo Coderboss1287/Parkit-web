@@ -10,14 +10,19 @@ import {
 
 export default function SpatialRadar({
   isSearching,
+  currentZone,
   currentRing,
   maxRadiusMeters,
   onMaxRadiusChange,
   onStartSearch,
   onStopSearch,
+  onExpandZones,
   onExpandRings,
   foundCount
 }) {
+  const activeZone = currentZone ?? currentRing ?? 0;
+  const handleExpand = onExpandZones || onExpandRings;
+
   return (
     <div className="bg-white rounded-3xl p-5 shadow-premium border border-slate-200/90 relative overflow-hidden">
       {/* Top Header */}
@@ -28,13 +33,13 @@ export default function SpatialRadar({
           </div>
           <div>
             <h3 className="text-sm font-black text-parkit-dark flex items-center gap-1.5">
-              <span>Smart Spatial Proximity Radar</span>
+              <span>Smart Spatial Proximity Scanner</span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold uppercase border border-emerald-200">
                 Core Engine
               </span>
             </h3>
             <p className="text-[11px] text-slate-500">
-              Multi-zone precision area scan expanding ring-by-ring
+              Multi-zone precision area scan across surrounding neighborhoods
             </p>
           </div>
         </div>
@@ -58,7 +63,7 @@ export default function SpatialRadar({
         </div>
       </div>
 
-      {/* Live Search Status & Radar Animation */}
+      {/* Live Search Status & Zone Scan Animation */}
       <div className="py-4">
         {isSearching ? (
           <div className="flex items-center justify-between bg-blue-50/70 border border-blue-200/60 rounded-2xl p-3.5 animate-pulse">
@@ -69,7 +74,7 @@ export default function SpatialRadar({
               </div>
               <div>
                 <p className="text-xs font-bold text-parkit-royal">
-                  Searching nearby parking... Scanning Zone {currentRing}
+                  Searching nearby parking... Scanning Zone {activeZone}
                 </p>
                 <p className="text-[11px] text-slate-500">
                   Checking availability against vehicle type, category and schedule
@@ -116,14 +121,14 @@ export default function SpatialRadar({
 
         {/* Proximity Zone Expansion Indicators */}
         <div className="grid grid-cols-4 gap-2 mt-3">
-          {[0, 1, 2, 3].map((ringNum) => {
-            const cellCount = ringNum === 0 ? 1 : ringNum * 6;
-            const isCompleted = currentRing > ringNum;
-            const isCurrent = isSearching && currentRing === ringNum;
+          {[0, 1, 2, 3].map((zoneNum) => {
+            const cellCount = zoneNum === 0 ? 1 : zoneNum * 6;
+            const isCompleted = activeZone > zoneNum;
+            const isCurrent = isSearching && activeZone === zoneNum;
 
             return (
               <div
-                key={ringNum}
+                key={zoneNum}
                 className={`p-2.5 rounded-2xl border text-center transition-all ${
                   isCurrent
                     ? "bg-blue-50 border-blue-400 ring-2 ring-blue-300"
@@ -142,7 +147,7 @@ export default function SpatialRadar({
                         : "text-slate-400"
                     }
                   >
-                    Zone {ringNum}
+                    Zone {zoneNum}
                   </span>
                   <span className="text-slate-400 font-medium">{cellCount} pts</span>
                 </div>
@@ -165,7 +170,7 @@ export default function SpatialRadar({
         </span>
 
         <button
-          onClick={onExpandRings}
+          onClick={handleExpand}
           className="text-xs font-bold text-parkit-royal hover:text-blue-800 flex items-center gap-1 group transition"
         >
           <PlusCircle className="w-3.5 h-3.5 group-hover:rotate-90 transition-transform" />

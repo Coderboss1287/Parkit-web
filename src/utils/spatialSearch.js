@@ -1,6 +1,6 @@
 /**
  * PARKIT Spatial Proximity Search Engine
- * Under-the-hood axial coordinate engine for balanced spatial distribution of nearby parking.
+ * Smart zone-based spatial coordinate utility for balanced distribution of nearby parking.
  */
 
 // Earth radius in km and meters
@@ -237,31 +237,31 @@ export function getDistanceMeters(lat1, lng1, lat2, lng2) {
  * @param {number} gridRadiusKm - inner zone radius (~0.6 km)
  * @returns {Array} Array of spatial zone descriptors
  */
-export function getSpatialRingCenters(centerLat, centerLng, gridRadiusKm = 0.6) {
+export function getSpatialZoneCenters(centerLat, centerLng, gridRadiusKm = 0.6) {
   const cells = [];
   const cosLat = Math.cos((centerLat * Math.PI) / 180);
 
   // 1. Immediate center zone
   cells.push({
     id: "grid-0-0",
-    ring: 0,
-    q: 0,
-    r: 0,
+    tier: 0,
+    xIdx: 0,
+    yIdx: 0,
     lat: centerLat,
     lng: centerLng,
     radiusKm: gridRadiusKm
   });
 
   // 2. Inner proximity tier (~0.6 km radius)
-  const ring1Angles = [0, 60, 120, 180, 240, 300];
-  ring1Angles.forEach((angleDeg, i) => {
+  const tier1Angles = [0, 60, 120, 180, 240, 300];
+  tier1Angles.forEach((angleDeg, i) => {
     const angleRad = (angleDeg * Math.PI) / 180;
     const dLat = (gridRadiusKm * Math.cos(angleRad)) / 111.32;
     const dLng = (gridRadiusKm * Math.sin(angleRad)) / (111.32 * cosLat);
 
     cells.push({
       id: `grid-1-${i}`,
-      ring: 1,
+      tier: 1,
       angle: angleDeg,
       lat: parseFloat((centerLat + dLat).toFixed(6)),
       lng: parseFloat((centerLng + dLng).toFixed(6)),
@@ -270,40 +270,40 @@ export function getSpatialRingCenters(centerLat, centerLng, gridRadiusKm = 0.6) 
   });
 
   // 3. Outer neighborhood tier (~1.5 km radius)
-  const axialDirections = [
-    { q: 1, r: -1 },
-    { q: 1, r: 0 },
-    { q: 0, r: 1 },
-    { q: -1, r: 1 },
-    { q: -1, r: 0 },
-    { q: 0, r: -1 }
+  const tierOffsets = [
+    { dx: 1, dy: -1 },
+    { dx: 1, dy: 0 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: 0, dy: -1 }
   ];
 
-  let currentQ = 0;
-  let currentR = -2;
-  let ring2Index = 0;
+  let currentX = 0;
+  let currentY = -2;
+  let tier2Index = 0;
 
   for (let side = 0; side < 6; side++) {
     for (let step = 0; step < 2; step++) {
-      const posX = gridRadiusKm * Math.sqrt(3) * (currentQ + currentR / 2);
-      const posY = gridRadiusKm * 1.5 * currentR;
+      const posX = gridRadiusKm * Math.sqrt(3) * (currentX + currentY / 2);
+      const posY = gridRadiusKm * 1.5 * currentY;
 
       const dLat = posY / 111.32;
       const dLng = posX / (111.32 * cosLat);
 
       cells.push({
-        id: `grid-2-${ring2Index}`,
-        ring: 2,
-        q: currentQ,
-        r: currentR,
+        id: `grid-2-${tier2Index}`,
+        tier: 2,
+        xIdx: currentX,
+        yIdx: currentY,
         lat: parseFloat((centerLat + dLat).toFixed(6)),
         lng: parseFloat((centerLng + dLng).toFixed(6)),
         radiusKm: gridRadiusKm
       });
 
-      ring2Index++;
-      currentQ += axialDirections[side].q;
-      currentR += axialDirections[side].r;
+      tier2Index++;
+      currentX += tierOffsets[side].dx;
+      currentY += tierOffsets[side].dy;
     }
   }
 
@@ -420,7 +420,7 @@ export async function fetchOsmParkingSpots(userLat, userLng, radiusMeters = 2500
  */
 export async function discoverSpatialBalancedParking(userLat, userLng, localityLabel = "Your Location") {
   // 1. Generate 19 spatial zone centers
-  const gridCells = getSpatialRingCenters(userLat, userLng, 0.6);
+  const gridCells = getSpatialZoneCenters(userLat, userLng, 0.6);
 
   // 2. Query OSM Overpass API in parallel (within 2500m)
   const osmSpots = await fetchOsmParkingSpots(userLat, userLng, 2500);
@@ -440,7 +440,7 @@ export async function discoverSpatialBalancedParking(userLat, userLng, localityL
 
   // 4. Select best parking spot per zone; for empty zones, generate balanced nearby spot
   gridCells.forEach((cell, idx) => {
-    if (cell.ring === 2 && (idx % 2 === 1 && allocatedSpots.length >= 10)) {
+    if (cell.tier === 2 && (idx % 2 === 1 && allocatedSpots.length >= 10)) {
       return;
     }
 

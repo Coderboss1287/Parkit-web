@@ -33,7 +33,7 @@ export default function CinematicIntro({ onComplete }) {
         />
       </div>
 
-      {/* Floating Animated Proximity Rings */}
+      {/* Floating Animated Ambient Orbit Borders */}
       <motion.div
         animate={{ rotate: 360 }}
         transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
