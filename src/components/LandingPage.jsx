@@ -21,7 +21,7 @@ import {
   Layers
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { PARKING_CATEGORIES, LOCALITIES_MUMBAI } from "../data/categories";
+import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS } from "../data/categories";
 
 const FAQ_ITEMS = [
   {
@@ -47,9 +47,9 @@ const FAQ_ITEMS = [
 ];
 
 export default function LandingPage() {
-  const { changeMode, setShowAIAssistant } = useApp();
+  const { changeMode, setShowAIAssistant, selectSearchLocation } = useApp();
 
-  const [locality, setLocality] = useState("BKC (Bandra Kurla Complex), Mumbai");
+  const [locality, setLocality] = useState("Mumbai, Maharashtra");
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("13:00");
@@ -57,6 +57,15 @@ export default function LandingPage() {
 
   const handleHeroSearch = (e) => {
     e.preventDefault();
+    const chosen = MAJOR_INDIAN_HUBS.find((h) => h.name === locality);
+    if (chosen && selectSearchLocation) {
+      selectSearchLocation({
+        lat: chosen.lat,
+        lng: chosen.lng,
+        label: chosen.name,
+        isLiveLocation: false
+      });
+    }
     changeMode("rent_it");
   };
 
@@ -149,7 +158,7 @@ export default function LandingPage() {
                   onChange={(e) => setLocality(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white"
                 >
-                  {LOCALITIES_MUMBAI.map((loc) => (
+                  {MAJOR_INDIAN_HUBS.map((loc) => (
                     <option key={loc.name} value={loc.name}>
                       {loc.name}
                     </option>

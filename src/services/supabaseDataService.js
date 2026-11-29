@@ -5,7 +5,10 @@
  */
 
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { getGlobalSpatialIndex } from "../utils/spatialSearch";
+import {
+  getGlobalSpatialIndex,
+  calculateHaversineDistanceKm
+} from "../utils/spatialSearch";
 import {
   sanitizeText,
   sanitizeImageUrl,
@@ -143,7 +146,7 @@ async function verifyListingOwnershipOrAdmin(listingId, authUserId) {
 
 export const supabaseDataService = {
   /**
-   * Fetch all parking space listings
+   * Fetch all parking space listings (used for owner dashboard inventory)
    */
   async fetchListings() {
     if (!isSupabaseConfigured) return null;
@@ -159,6 +162,52 @@ export const supabaseDataService = {
       return Array.isArray(data) ? data.map(normalizeListingRecord).filter(Boolean) : null;
     } catch {
       return null;
+    }
+  },
+
+  /**
+   * Nationwide bounding-box + exact Haversine query around selectedLocation
+   */
+  async fetchListingsByBounds({ lat, lng, radiusKm = 5 } = {}) {
+    if (!isSupabaseConfigured) return null;
+    const numLat = parseFloat(lat);
+    const numLng = parseFloat(lng);
+    if (!isValidCoordinate(numLat, numLng)) return [];
+
+    const safeRadiusKm = clampNumber(radiusKm, 1, 50, 5);
+    const latDelta = safeRadiusKm / 111.32;
+    const cosLat = Math.max(0.2, Math.cos((numLat * Math.PI) / 180));
+    const lngDelta = safeRadiusKm / (111.32 * cosLat);
+
+    try {
+      const { data, error } = await supabase
+        .from("listings")
+        .select("*")
+        .gte("lat", numLat - latDelta)
+        .lte("lat", numLat + latDelta)
+        .gte("lng", numLng - lngDelta)
+        .lte("lng", numLng + lngDelta)
+        .order("created_at", { ascending: false });
+
+      if (error || !Array.isArray(data)) {
+        return [];
+      }
+
+      return data
+        .map(normalizeListingRecord)
+        .filter(Boolean)
+        .map((spot) => {
+          const distanceKm = calculateHaversineDistanceKm(numLat, numLng, spot.lat, spot.lng);
+          return {
+            ...spot,
+            distanceKm,
+            distanceMeters: Math.round(distanceKm * 1000)
+          };
+        })
+        .filter((spot) => Number.isFinite(spot.distanceKm) && spot.distanceKm <= safeRadiusKm)
+        .sort((a, b) => a.distanceKm - b.distanceKm);
+    } catch {
+      return [];
     }
   },
 

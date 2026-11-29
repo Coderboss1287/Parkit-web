@@ -166,15 +166,21 @@ export default function InteractiveMap({
     }
   };
 
-  // Pan / Fly to search coords
+  // Fly cleanly to new search coordinates whenever location changes & clear stale route/click overlay
   useEffect(() => {
     if (!mapInstanceRef.current || !searchCoords) return;
+    if (!isValidCoordinate(searchCoords.lat, searchCoords.lng)) return;
     mapInstanceRef.current.flyTo([searchCoords.lat, searchCoords.lng], 14, {
-      duration: 1.2
+      duration: 1.0
     });
-  }, [searchCoords]);
+    setInternalRoute(null);
+    setClickedAddress(null);
+    if (routeLayerRef.current) {
+      routeLayerRef.current.clearLayers();
+    }
+  }, [searchCoords?.lat, searchCoords?.lng, searchCoords?.searchSeq]);
 
-  // User location marker
+  // Search center / live GPS marker
   useEffect(() => {
     if (!mapInstanceRef.current) return;
     if (userMarkerRef.current) {
@@ -182,16 +188,19 @@ export default function InteractiveMap({
       userMarkerRef.current = null;
     }
 
-    const locCoords = userLocation || (searchCoords?.isLiveLocation ? searchCoords : null);
+    const locCoords = userLocation || (isValidCoordinate(searchCoords?.lat, searchCoords?.lng) ? searchCoords : null);
     if (!locCoords) return;
+
+    const isLive = Boolean(userLocation || searchCoords?.isLiveLocation);
+    const centerLabel = escapeHtml(locCoords.label || (isLive ? "You are here" : "Searched Location"));
 
     const userPulsingIcon = L.divIcon({
       className: "custom-pulsing-user-marker",
       html: `
         <div class="relative flex items-center justify-center w-8 h-8 pointer-events-none">
-          <span class="absolute w-8 h-8 rounded-full bg-blue-500/35 animate-ping"></span>
-          <span class="absolute w-6 h-6 rounded-full bg-sky-400/40 animate-pulse"></span>
-          <span class="relative w-4 h-4 rounded-full bg-[#1A73E8] border-2 border-white shadow-xl flex items-center justify-center">
+          <span class="absolute w-8 h-8 rounded-full ${isLive ? "bg-blue-500/35" : "bg-emerald-500/30"} animate-ping"></span>
+          <span class="absolute w-6 h-6 rounded-full ${isLive ? "bg-sky-400/40" : "bg-indigo-400/35"} animate-pulse"></span>
+          <span class="relative w-4 h-4 rounded-full ${isLive ? "bg-[#1A73E8]" : "bg-indigo-600"} border-2 border-white shadow-xl flex items-center justify-center">
             <span class="w-1.5 h-1.5 rounded-full bg-white"></span>
           </span>
         </div>
@@ -204,13 +213,13 @@ export default function InteractiveMap({
       icon: userPulsingIcon,
       zIndexOffset: 950
     })
-      .bindTooltip('<div class="font-bold text-xs text-slate-800 px-1 py-0.5">📍 You are here</div>', {
+      .bindTooltip(`<div class="font-bold text-xs text-slate-800 px-1 py-0.5">${isLive ? "📍 " : "🎯 "}${centerLabel}</div>`, {
         permanent: false,
         direction: "top",
         offset: [0, -10]
       })
       .addTo(mapInstanceRef.current);
-  }, [userLocation, searchCoords]);
+  }, [userLocation, searchCoords?.lat, searchCoords?.lng, searchCoords?.isLiveLocation, searchCoords?.label]);
 
   // Parking Spot Price Pill Markers
   useEffect(() => {

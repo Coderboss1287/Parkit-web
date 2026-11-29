@@ -21,10 +21,11 @@ import {
   Globe
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { PARKING_CATEGORIES, LOCALITIES_MUMBAI, VEHICLE_TYPES } from "../data/categories";
+import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS, VEHICLE_TYPES } from "../data/categories";
 import {
   calculateHaversineDistanceKm
 } from "../utils/spatialSearch";
+import { searchIndiaLocations, AUTOCOMPLETE_DEBOUNCE_MS } from "../services/indiaGeocodingService";
 import { sanitizeText, isValidCoordinate, enforceActionCooldown } from "../utils/security";
 import InteractiveMap from "./InteractiveMap";
 import ParkingCard from "./ParkingCard";
@@ -37,6 +38,13 @@ import atlasMaps from "../services/atlasMapsClient";
 export default function RentItDashboard() {
   const {
     listings,
+    selectedLocation,
+    searchRadiusKm,
+    setSearchRadiusKm,
+    regionalListings,
+    isSearchingLocation,
+    selectSearchLocation,
+    setShowAddListing,
     selectedListing,
     setSelectedListing,
     bookingListing,
@@ -48,7 +56,6 @@ export default function RentItDashboard() {
     setShowAIAssistant,
     userLocation,
     setUserLocation,
-    setNearbyDynamicSpots,
     officialListings,
     officialProvider,
     isLoadingOfficialSpots,
@@ -57,9 +64,11 @@ export default function RentItDashboard() {
     toggleSaveSpot
   } = useApp();
 
-  // Search & Filter State
-  const [selectedLocality, setSelectedLocality] = useState("All Localities");
-  const [searchCoords, setSearchCoords] = useState({ lat: 19.0760, lng: 72.8777 });
+  // Search & Filter State (Pan-India strict location isolation via AppContext.selectedLocation)
+  const searchCoords = selectedLocation;
+  const [selectedLocality, setSelectedLocality] = useState(
+    selectedLocation?.label || "Mumbai, Maharashtra"
+  );
   const [isLocating, setIsLocating] = useState(false);
   const [spotSourceFilter, setSpotSourceFilter] = useState("all"); // 'all' | 'community' | 'official'
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -77,31 +86,93 @@ export default function RentItDashboard() {
   const [viewMode, setViewMode] = useState("split");
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
 
-  // ATLAS Engine State: Geocoder & Active In-App Route
+  // Pan-India Geocoder & Active In-App Route State
   const [atlasSearchQuery, setAtlasSearchQuery] = useState("");
   const [atlasResults, setAtlasResults] = useState([]);
   const [isSearchingAtlas, setIsSearchingAtlas] = useState(false);
   const [showAtlasDropdown, setShowAtlasDropdown] = useState(false);
+  const [locationSearchError, setLocationSearchError] = useState("");
   const [activeRoute, setActiveRoute] = useState(null);
 
-  // Core handler: updates map center and locality filter
-  const applyCoordinates = async (coords, localityLabel = "📍 My Current Location (GPS)", isLiveGps = false) => {
-    setSearchCoords({ lat: coords.lat, lng: coords.lng, isLiveLocation: isLiveGps });
-    setSelectedLocality(localityLabel);
+  const searchBoxRef = React.useRef(null);
+  const suppressNextAutocompleteRef = React.useRef(false);
+  const hasBootstrappedLocationRef = React.useRef(false);
+  const userPickedLocationRef = React.useRef(false);
 
-    if (isLiveGps) {
-      setUserLocation({ lat: coords.lat, lng: coords.lng });
-    }
-  };
-
-  // Live Geolocation Auto-Detect when page loads
+  // Sync displayed label whenever AppContext.selectedLocation changes
   useEffect(() => {
-    if (!navigator.geolocation) return;
+    if (selectedLocation?.label) {
+      setSelectedLocality(selectedLocation.label);
+    }
+  }, [selectedLocation?.label, selectedLocation?.lat, selectedLocation?.lng, selectedLocation?.searchSeq]);
+
+  // Close autocomplete dropdown on outside click or Escape key
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target)) {
+        setShowAtlasDropdown(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setShowAtlasDropdown(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  // Core handler: updates AppContext.selectedLocation, clears stale pins/routes, and fetches strictly isolated regional spots
+  const applyCoordinates = React.useCallback(
+    async (coords, localityLabel = "📍 My Current Location (GPS)", isLiveGps = false) => {
+      if (!isValidCoordinate(coords?.lat, coords?.lng)) return;
+      const cleanLabel = sanitizeText(localityLabel, { maxLength: 160 }) || "Selected Location";
+
+      userPickedLocationRef.current = true;
+      setLocationSearchError("");
+      setSelectedListing(null);
+      setIsDetailsOpen(false);
+      setActiveRoute(null);
+      setSelectedLocality(cleanLabel);
+
+      if (isLiveGps) {
+        setUserLocation({ lat: Number(coords.lat), lng: Number(coords.lng) });
+      }
+
+      if (selectSearchLocation) {
+        await selectSearchLocation(
+          {
+            lat: Number(coords.lat),
+            lng: Number(coords.lng),
+            label: cleanLabel,
+            isLiveLocation: Boolean(isLiveGps)
+          },
+          searchRadiusKm
+        );
+      }
+    },
+    [searchRadiusKm, selectSearchLocation, setSelectedListing, setUserLocation]
+  );
+
+  // Initial regional fetch + optional non-intrusive GPS detection ONLY if user has not already selected a city/hub
+  useEffect(() => {
+    if (hasBootstrappedLocationRef.current) return;
+    hasBootstrappedLocationRef.current = true;
+
+    const alreadySelectedFromLanding = Boolean(selectedLocation?.searchSeq && selectedLocation.searchSeq > 0);
+    if (!alreadySelectedFromLanding && selectSearchLocation && isValidCoordinate(selectedLocation?.lat, selectedLocation?.lng)) {
+      selectSearchLocation(selectedLocation, searchRadiusKm);
+    }
+
+    if (alreadySelectedFromLanding || !navigator.geolocation) return;
 
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setIsLocating(false);
+        if (userPickedLocationRef.current) return;
         const { latitude, longitude } = pos.coords;
         applyCoordinates({ lat: latitude, lng: longitude }, "📍 My Current Location (GPS)", true);
       },
@@ -112,7 +183,7 @@ export default function RentItDashboard() {
     );
   }, []);
 
-  // Triggered when user clicks "My Location" button
+  // Triggered when user clicks "My Location" / "Use Current Location" button
   const handleTriggerGeolocation = () => {
     if (!navigator.geolocation) {
       alert("Geolocation is not supported by your browser.");
@@ -126,25 +197,26 @@ export default function RentItDashboard() {
         const { latitude, longitude } = pos.coords;
         applyCoordinates({ lat: latitude, lng: longitude }, "📍 My Current Location (GPS)", true);
       },
-      (err) => {
+      () => {
         setIsLocating(false);
-        alert("Location access was denied or unavailable. You can select a locality from the dropdown.");
+        alert("Location access was denied or unavailable. You can search or pick an Indian city/hub from the dropdown.");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
 
-  // Debounced fetch of free OSM official parking when map pans to a new area
+  // Debounced fetch of free OSM official parking when user pans the map manually
   const mapPanTimerRef = React.useRef(null);
   const handleMapViewportChange = React.useCallback(
     (center) => {
       if (!loadNearbyOfficialParking || !isValidCoordinate(center?.lat, center?.lng)) return;
       if (mapPanTimerRef.current) clearTimeout(mapPanTimerRef.current);
+      const radiusMeters = Math.min(Math.max((Number(searchRadiusKm) || 5) * 1000, 1000), 25000);
       mapPanTimerRef.current = setTimeout(() => {
-        loadNearbyOfficialParking({ lat: center.lat, lng: center.lng }, 3000);
-      }, 450);
+        loadNearbyOfficialParking({ lat: center.lat, lng: center.lng }, radiusMeters);
+      }, 600);
     },
-    [loadNearbyOfficialParking]
+    [loadNearbyOfficialParking, searchRadiusKm]
   );
 
   useEffect(() => {
@@ -152,16 +224,6 @@ export default function RentItDashboard() {
       if (mapPanTimerRef.current) clearTimeout(mapPanTimerRef.current);
     };
   }, []);
-
-  // Fetch Official Parking nearby whenever searchCoords changes (protected by 250m grid 15m cache)
-  useEffect(() => {
-    if (!loadNearbyOfficialParking) return;
-    if (!isValidCoordinate(searchCoords?.lat, searchCoords?.lng)) return;
-    const timer = setTimeout(() => {
-      loadNearbyOfficialParking({ lat: searchCoords.lat, lng: searchCoords.lng }, 3000);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchCoords.lat, searchCoords.lng, loadNearbyOfficialParking]);
 
   // Two-way sync: scroll card into view in sidebar when selectedListing changes
   useEffect(() => {
@@ -173,23 +235,42 @@ export default function RentItDashboard() {
     }
   }, [selectedListing]);
 
-  // Handle Locality Dropdown Selection
+  // Handle Pan-India Hub Dropdown Selection
   const handleLocalitySelect = (localityName) => {
     setSelectedLocality(localityName);
-    if (localityName.includes("My Current Location") && userLocation) {
-      applyCoordinates(userLocation, "📍 My Current Location (GPS)", true);
+    if (localityName.includes("My Current Location")) {
+      if (userLocation && isValidCoordinate(userLocation.lat, userLocation.lng)) {
+        applyCoordinates(userLocation, "📍 My Current Location (GPS)", true);
+      } else {
+        handleTriggerGeolocation();
+      }
       return;
     }
-    const loc = LOCALITIES_MUMBAI.find((l) => l.name === localityName);
+    const loc = MAJOR_INDIAN_HUBS.find(
+      (l) =>
+        l.name === localityName ||
+        `${l.city}, ${l.state}` === localityName ||
+        l.city === localityName
+    );
     if (loc) {
       applyCoordinates({ lat: loc.lat, lng: loc.lng }, loc.name, false);
     }
   };
 
-  // Filter community & official/Google Maps listings cleanly
+  // Strict Geographic Isolation: filter community & official parking strictly within searchRadiusKm of searchCoords
   const { filteredListings, communityCount, officialCount } = useMemo(() => {
-    const communityFiltered = (listings || [])
+    const centerLat = Number(searchCoords?.lat);
+    const centerLng = Number(searchCoords?.lng);
+    const activeRadiusKm = Number(searchRadiusKm) || 5;
+
+    if (!isValidCoordinate(centerLat, centerLng)) {
+      return { filteredListings: [], communityCount: 0, officialCount: 0 };
+    }
+
+    const communitySource = Array.isArray(regionalListings) ? regionalListings : (listings || []);
+    const communityFiltered = communitySource
       .filter((l) => {
+        if (!isValidCoordinate(l?.lat, l?.lng)) return false;
         if (selectedCategory !== "all" && l.category !== selectedCategory) return false;
         if (!Array.isArray(l.vehicleTypes) || !l.vehicleTypes.includes(selectedVehicleType)) return false;
         if (l.hourlyPrice > maxPrice) return false;
@@ -200,7 +281,8 @@ export default function RentItDashboard() {
         return true;
       })
       .map((l) => {
-        const distKm = calculateHaversineDistanceKm(searchCoords.lat, searchCoords.lng, l.lat, l.lng);
+        const distKm = calculateHaversineDistanceKm(centerLat, centerLng, Number(l.lat), Number(l.lng));
+        if (!Number.isFinite(distKm) || distKm > activeRadiusKm) return null;
         return {
           ...l,
           isVerifiedOfficial: false,
@@ -208,23 +290,27 @@ export default function RentItDashboard() {
           distanceKm: distKm,
           distanceMeters: Math.round(distKm * 1000)
         };
-      });
+      })
+      .filter(Boolean);
 
     const officialFiltered = (officialListings || [])
       .filter((l) => {
+        if (!isValidCoordinate(l?.lat, l?.lng)) return false;
         if (filterCoveredOnly && !l.isCovered) return false;
         if (filterEVOnly && !l.hasEVCharging) return false;
         if (filterAvailableOnly && l.isAvailable === false) return false;
         return true;
       })
       .map((l) => {
-        const distKm = calculateHaversineDistanceKm(searchCoords.lat, searchCoords.lng, l.lat, l.lng);
+        const distKm = calculateHaversineDistanceKm(centerLat, centerLng, Number(l.lat), Number(l.lng));
+        if (!Number.isFinite(distKm) || distKm > activeRadiusKm) return null;
         return {
           ...l,
           distanceKm: distKm,
           distanceMeters: Math.round(distKm * 1000)
         };
-      });
+      })
+      .filter(Boolean);
 
     let combined = [];
     if (spotSourceFilter === "community") {
@@ -243,6 +329,7 @@ export default function RentItDashboard() {
       officialCount: officialFiltered.length
     };
   }, [
+    regionalListings,
     listings,
     officialListings,
     spotSourceFilter,
@@ -253,41 +340,108 @@ export default function RentItDashboard() {
     filterEVOnly,
     filterSecurityOnly,
     filterAvailableOnly,
-    searchCoords
+    searchCoords,
+    searchRadiusKm
   ]);
 
-  // ATLAS Geocoder Search Handler
+  // Clear selectedListing if it falls outside filteredListings (e.g., when shrinking radius or switching cities)
+  useEffect(() => {
+    if (selectedListing && !filteredListings.some((item) => item.id === selectedListing.id)) {
+      setSelectedListing(null);
+      setIsDetailsOpen(false);
+    }
+  }, [filteredListings, selectedListing, setSelectedListing]);
+
+  // 350ms Debounced Pan-India Autocomplete (Nominatim primary + Photon India fallback)
+  useEffect(() => {
+    if (suppressNextAutocompleteRef.current) {
+      suppressNextAutocompleteRef.current = false;
+      return;
+    }
+
+    const cleanedQuery = sanitizeText(atlasSearchQuery, { maxLength: 160 });
+    if (cleanedQuery.length < 2) {
+      setAtlasResults([]);
+      setShowAtlasDropdown(false);
+      setLocationSearchError("");
+      setIsSearchingAtlas(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsSearchingAtlas(true);
+      setLocationSearchError("");
+      try {
+        const results = await searchIndiaLocations(cleanedQuery, {
+          signal: controller.signal,
+          limit: 6
+        });
+        if (!controller.signal.aborted) {
+          setAtlasResults(results);
+          setShowAtlasDropdown(true);
+          if (results.length === 0) {
+            setLocationSearchError(`No Indian city, locality, or PIN found for "${cleanedQuery}".`);
+          }
+        }
+      } catch (err) {
+        if (err?.name !== "AbortError" && !controller.signal.aborted) {
+          setAtlasResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingAtlas(false);
+        }
+      }
+    }, AUTOCOMPLETE_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [atlasSearchQuery]);
+
+  // Pan-India Geocoder Form Submit Handler
   const handleAtlasSearch = async (e) => {
     if (e) e.preventDefault();
     const cleanedQuery = sanitizeText(atlasSearchQuery, { maxLength: 160 });
     if (!cleanedQuery) return;
     try {
-      enforceActionCooldown("atlas_manual_search", 600);
+      enforceActionCooldown("india_geocode_search", 400);
     } catch {
       return;
     }
 
     setIsSearchingAtlas(true);
-    setShowAtlasDropdown(true);
+    setLocationSearchError("");
     try {
-      const results = await atlasMaps.geocodeSearch(cleanedQuery, 5);
+      const results = await searchIndiaLocations(cleanedQuery, { limit: 6 });
       setAtlasResults(results);
       if (results.length > 0) {
-        // Automatically pin first result if user hit enter
         const top = results[0];
-        applyCoordinates({ lat: top.lat, lng: top.lng }, top.name || top.displayName, false);
+        suppressNextAutocompleteRef.current = true;
+        setAtlasSearchQuery(top.label || top.displayName);
+        setShowAtlasDropdown(false);
+        await applyCoordinates({ lat: top.lat, lng: top.lng }, top.label || top.displayName, false);
+      } else {
+        setShowAtlasDropdown(true);
+        setLocationSearchError(`No Indian city, locality, or PIN found for "${cleanedQuery}".`);
       }
     } catch {
-      // Transient geocoder lookup errors handled safely
+      setLocationSearchError("Unable to search locations right now. Try picking a hub from the dropdown.");
     } finally {
       setIsSearchingAtlas(false);
     }
   };
 
-  const handleSelectAtlasResult = (res) => {
-    setAtlasSearchQuery(res.name || res.displayName);
+  const handleSelectAtlasResult = async (res) => {
+    if (!res) return;
+    const label = res.label || res.displayName;
+    suppressNextAutocompleteRef.current = true;
+    setAtlasSearchQuery(label);
     setShowAtlasDropdown(false);
-    applyCoordinates({ lat: res.lat, lng: res.lng }, res.name || res.displayName, false);
+    setLocationSearchError("");
+    await applyCoordinates({ lat: res.lat, lng: res.lng }, label, false);
   };
 
   // In-App ATLAS Route Calculation
@@ -323,6 +477,56 @@ export default function RentItDashboard() {
       const url = `https://www.google.com/maps/dir/?api=1&destination=${safeLat},${safeLng}`;
       window.open(url, "_blank", "noopener,noreferrer");
     }
+  };
+
+  const activeLocationLabel = sanitizeText(selectedLocation?.label || selectedLocality, { maxLength: 160 }) || "this location";
+  const nextExpandRadius = Number(searchRadiusKm) < 15 ? 15 : 25;
+  const isBusySearching = Boolean(isSearchingLocation || isLoadingOfficialSpots);
+
+  const renderEmptyState = (compact = false) => {
+    if (isBusySearching) {
+      return (
+        <div className={`${compact ? "p-4" : "p-8"} text-center bg-white rounded-3xl border border-slate-200 shadow-sm`}>
+          <Sparkles className="w-7 h-7 text-parkit-royal mx-auto mb-2 animate-pulse" />
+          <p className="text-sm font-bold text-slate-800">
+            Scanning parking within {searchRadiusKm} km of {activeLocationLabel}...
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            Querying verified community hosts & nearby official parking lots.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className={`${compact ? "p-4 shadow-xl" : "p-8"} text-center bg-white rounded-3xl border border-slate-200`}>
+        {!compact && <Car className="w-10 h-10 text-slate-300 mx-auto mb-2" />}
+        <p className="text-sm font-extrabold text-slate-800">
+          No parking spots listed within {searchRadiusKm} km of {activeLocationLabel} yet — be the first to list a spot here!
+        </p>
+        <p className="text-xs text-slate-500 mt-1">
+          All distant spots outside your {searchRadiusKm} km search radius are hidden to keep results strictly local.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          {Number(searchRadiusKm) < 25 && (
+            <button
+              type="button"
+              onClick={() => setSearchRadiusKm(nextExpandRadius)}
+              className="px-4 py-2 rounded-xl bg-blue-50 text-parkit-royal border border-blue-200 text-xs font-extrabold hover:bg-blue-100 transition cursor-pointer"
+            >
+              Expand Radius to {nextExpandRadius} km
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddListing && setShowAddListing(true)}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-xs font-extrabold shadow-sm hover:opacity-95 transition cursor-pointer"
+          >
+            + List a Spot Here
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -450,8 +654,8 @@ export default function RentItDashboard() {
             </div>
           </div>
 
-          {/* ATLAS Live Geocoding Search Bar */}
-          <div className="relative pt-1">
+          {/* Pan-India Live Geocoding Search Bar */}
+          <div ref={searchBoxRef} className="relative pt-1">
             <form onSubmit={handleAtlasSearch} className="flex gap-2">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -461,58 +665,72 @@ export default function RentItDashboard() {
                   value={atlasSearchQuery}
                   onChange={(e) => {
                     setAtlasSearchQuery(e.target.value);
-                    if (!showAtlasDropdown && e.target.value.length > 2) {
+                    setLocationSearchError("");
+                  }}
+                  onFocus={() => {
+                    if (atlasResults.length > 0 || locationSearchError) {
                       setShowAtlasDropdown(true);
                     }
                   }}
-                  onFocus={() => {
-                    if (atlasResults.length > 0) setShowAtlasDropdown(true);
-                  }}
-                  placeholder="ATLAS Geocoder (/v1/geocode/search): Search any street, railway station, or landmark in Mumbai & Navi Mumbai..."
+                  placeholder="Search any Indian city, locality, landmark, station, or 6-digit PIN (e.g. Panvel, Pune, Koramangala, 410206)..."
+                  aria-label="Search any Indian city, locality, landmark, railway station, or PIN code"
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white shadow-inner transition"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSearchingAtlas}
-                className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-xs font-extrabold shadow-md hover:opacity-95 transition flex items-center gap-1.5 flex-shrink-0 cursor-pointer"
+                className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-xs font-extrabold shadow-md hover:opacity-95 transition flex items-center gap-1.5 flex-shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <Sparkles className="w-3.5 h-3.5 text-cyan-200" />
-                <span>{isSearchingAtlas ? "Geocoding..." : "ATLAS Search"}</span>
+                <span>{isSearchingAtlas ? "Searching..." : "Search India"}</span>
               </button>
             </form>
 
-            {/* Autocomplete Suggestions Dropdown */}
-            {showAtlasDropdown && atlasResults.length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100 max-h-60 overflow-y-auto">
+            {/* Pan-India Autocomplete Suggestions Dropdown */}
+            {showAtlasDropdown && (atlasResults.length > 0 || locationSearchError) && (
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100 max-h-64 overflow-y-auto">
                 <div className="px-3.5 py-1.5 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                  <span>ATLAS Geocoder Suggestions</span>
+                  <span>Pan-India Location Suggestions</span>
                   <button
                     type="button"
                     onClick={() => setShowAtlasDropdown(false)}
-                    className="text-slate-400 hover:text-slate-700"
+                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
                   >
                     Close
                   </button>
                 </div>
-                {atlasResults.map((item, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleSelectAtlasResult(item)}
-                    className="w-full px-4 py-2.5 text-left text-xs hover:bg-blue-50/80 flex items-start gap-2.5 transition"
-                  >
-                    <MapPin className="w-4 h-4 text-parkit-royal flex-shrink-0 mt-0.5" />
-                    <div className="truncate">
-                      <span className="font-extrabold text-slate-900 block truncate">
-                        {item.name}
-                      </span>
-                      <span className="text-[11px] text-slate-500 block truncate">
-                        {item.displayName}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                {locationSearchError && atlasResults.length === 0 ? (
+                  <div className="px-4 py-3 text-xs text-slate-600 font-semibold">
+                    {locationSearchError}
+                  </div>
+                ) : (
+                  atlasResults.map((item) => (
+                    <button
+                      key={item.id || `${item.lat}-${item.lng}-${item.label}`}
+                      type="button"
+                      onClick={() => handleSelectAtlasResult(item)}
+                      className="w-full px-4 py-2.5 text-left text-xs hover:bg-blue-50/80 flex items-start gap-2.5 transition cursor-pointer"
+                    >
+                      <MapPin className="w-4 h-4 text-parkit-royal flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-slate-900 truncate">
+                            {item.label}
+                          </span>
+                          {item.postcode && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-slate-100 text-slate-600 font-bold flex-shrink-0">
+                              PIN {item.postcode}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-slate-500 block truncate">
+                          {item.displayName}
+                        </span>
+                      </div>
+                    </button>
+                  ))
+                )}
               </div>
             )}
           </div>
@@ -524,17 +742,17 @@ export default function RentItDashboard() {
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[11px] font-extrabold uppercase text-slate-500 flex items-center gap-1">
                   <MapPin className="w-3 h-3 text-parkit-royal" />
-                  Location / Hub
+                  Indian City / Hub
                 </label>
                 <button
                   type="button"
                   onClick={handleTriggerGeolocation}
                   disabled={isLocating}
-                  className="text-[10px] font-extrabold text-parkit-royal hover:text-blue-700 flex items-center gap-1 transition"
-                  title="Detect Live GPS Location"
+                  className="text-[10px] font-extrabold text-parkit-royal hover:text-blue-700 flex items-center gap-1 transition cursor-pointer"
+                  title="Use Current GPS Location"
                 >
                   <LocateFixed className={`w-3 h-3 text-parkit-sky ${isLocating ? "animate-spin" : ""}`} />
-                  <span>{isLocating ? "Locating..." : "My Location"}</span>
+                  <span>{isLocating ? "Locating..." : "Use Current Location"}</span>
                 </button>
               </div>
               <select
@@ -547,7 +765,11 @@ export default function RentItDashboard() {
                     📍 My Current Location (GPS)
                   </option>
                 )}
-                {LOCALITIES_MUMBAI.map((loc) => (
+                {!selectedLocality.includes("My Current Location") &&
+                  !MAJOR_INDIAN_HUBS.some((loc) => loc.name === selectedLocality) && (
+                    <option value={selectedLocality}>{selectedLocality}</option>
+                  )}
+                {MAJOR_INDIAN_HUBS.map((loc) => (
                   <option key={loc.name} value={loc.name}>
                     {loc.name}
                   </option>
@@ -685,19 +907,46 @@ export default function RentItDashboard() {
               </button>
             </div>
 
-            {/* Price Slider */}
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold text-slate-500">Max Budget:</span>
-              <span className="font-extrabold text-parkit-royal text-xs">₹{maxPrice}/hr</span>
-              <input
-                type="range"
-                min="30"
-                max="200"
-                step="10"
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(Number(e.target.value))}
-                className="w-24 accent-parkit-royal cursor-pointer"
-              />
+            {/* Radius Selector + Max Budget Slider */}
+            <div className="flex flex-wrap items-center gap-4">
+              {/* Strict Radius Filter */}
+              <div className="flex items-center gap-1.5" role="group" aria-label="Search Radius in Kilometers">
+                <span className="text-[11px] font-bold text-slate-500">Radius:</span>
+                {[2, 5, 10, 25].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setSearchRadiusKm(r)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                      Number(searchRadiusKm) === r
+                        ? "bg-parkit-royal text-white border-parkit-royal shadow-sm"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {r} km
+                  </button>
+                ))}
+                {![2, 5, 10, 25].includes(Number(searchRadiusKm)) && (
+                  <span className="px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-parkit-royal text-white border border-parkit-royal shadow-sm">
+                    {searchRadiusKm} km
+                  </span>
+                )}
+              </div>
+
+              {/* Price Slider */}
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-500">Max Budget:</span>
+                <span className="font-extrabold text-parkit-royal text-xs">₹{maxPrice}/hr</span>
+                <input
+                  type="range"
+                  min="30"
+                  max="200"
+                  step="10"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(Number(e.target.value))}
+                  className="w-24 accent-parkit-royal cursor-pointer"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -710,30 +959,25 @@ export default function RentItDashboard() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: Listings Cards Column (5 Cols) */}
             <div className="lg:col-span-5 space-y-4 max-h-[800px] overflow-y-auto pr-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-600 gap-2">
                 <span>
                   Showing {filteredListings.length}{" "}
                   {spotSourceFilter === "official"
                     ? "official parking lots"
                     : spotSourceFilter === "community"
                     ? "community host spaces"
-                    : "parking spots"}
+                    : "parking spots"}{" "}
+                  within {searchRadiusKm} km
                 </span>
-                <span className="text-parkit-royal">
+                <span className="text-parkit-royal truncate max-w-[190px]" title={activeLocationLabel}>
                   {officialProvider && spotSourceFilter !== "community"
-                    ? `${officialProvider} • Sorted nearest`
-                    : "Sorted by nearest"}
+                    ? `${officialProvider} • ${activeLocationLabel}`
+                    : `Nearest • ${activeLocationLabel}`}
                 </span>
               </div>
 
               {filteredListings.length === 0 ? (
-                <div className="p-8 text-center bg-white rounded-3xl border border-slate-200">
-                  <Car className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                  <p className="text-sm font-bold text-slate-700">No matching spaces found</p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Try expanding search radius or adjusting category filters.
-                  </p>
-                </div>
+                renderEmptyState(false)
               ) : (
                 filteredListings.map((listing) => (
                   <ParkingCard
@@ -785,7 +1029,7 @@ export default function RentItDashboard() {
         )}
 
         {viewMode === "map" && (
-          <div className="h-[780px]">
+          <div className="relative h-[780px]">
             <InteractiveMap
               listings={filteredListings}
               selectedListing={selectedListing}
@@ -807,37 +1051,48 @@ export default function RentItDashboard() {
               activeRoute={activeRoute}
               onClearRoute={() => setActiveRoute(null)}
             />
+            {filteredListings.length === 0 && (
+              <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[450] w-[92%] max-w-lg">
+                {renderEmptyState(true)}
+              </div>
+            )}
           </div>
         )}
 
         {viewMode === "list" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between text-xs font-bold text-slate-600 mb-2">
-              <span>Showing {filteredListings.length} verified parking spaces</span>
-              <span className="text-parkit-royal">Nearest to {selectedLocality}</span>
+              <span>
+                Showing {filteredListings.length} parking spaces within {searchRadiusKm} km
+              </span>
+              <span className="text-parkit-royal">Nearest to {activeLocationLabel}</span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredListings.map((listing) => (
-                <ParkingCard
-                  key={listing.id}
-                  listing={listing}
-                  distanceMeters={listing.distanceMeters}
-                  isSelected={selectedListing?.id === listing.id}
-                  isSaved={Array.isArray(savedSpotIds) && savedSpotIds.includes(listing.id)}
-                  onToggleSave={() => toggleSaveSpot(listing.id)}
-                  onSelect={() => {
-                    setSelectedListing(listing);
-                  }}
-                  onOpenDetails={() => {
-                    setSelectedListing(listing);
-                    setIsDetailsOpen(true);
-                  }}
-                  onChat={() => setChatListing(listing)}
-                  onCall={() => setCallListing(listing)}
-                />
-              ))}
-            </div>
+            {filteredListings.length === 0 ? (
+              renderEmptyState(false)
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredListings.map((listing) => (
+                  <ParkingCard
+                    key={listing.id}
+                    listing={listing}
+                    distanceMeters={listing.distanceMeters}
+                    isSelected={selectedListing?.id === listing.id}
+                    isSaved={Array.isArray(savedSpotIds) && savedSpotIds.includes(listing.id)}
+                    onToggleSave={() => toggleSaveSpot(listing.id)}
+                    onSelect={() => {
+                      setSelectedListing(listing);
+                    }}
+                    onOpenDetails={() => {
+                      setSelectedListing(listing);
+                      setIsDetailsOpen(true);
+                    }}
+                    onChat={() => setChatListing(listing)}
+                    onCall={() => setCallListing(listing)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>

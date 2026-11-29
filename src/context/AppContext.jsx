@@ -4,7 +4,10 @@ import { atlasMaps } from "../services/atlasMapsClient";
 import { authService } from "../services/authService";
 import { supabaseDataService } from "../services/supabaseDataService";
 import { fetchNearbyOfficialParking } from "../services/officialParkingService";
-import { getGlobalSpatialIndex } from "../utils/spatialSearch";
+import {
+  getGlobalSpatialIndex,
+  calculateHaversineDistanceKm
+} from "../utils/spatialSearch";
 import { useAuth } from "./AuthContext";
 import {
   sanitizeText,
@@ -163,14 +166,24 @@ export function AppProvider({ children }) {
     }
     setShowAddListingState(Boolean(open));
   };
-  // User live geolocation state & nearby official/Google Maps parking cache state
+  // Selected search location & radius state (default 5 km) + regional results
   const [userLocation, setUserLocation] = useState(null);
+  const [selectedLocation, setSelectedLocation] = useState({
+    lat: 19.0760,
+    lng: 72.8777,
+    label: "Mumbai, Maharashtra",
+    isLiveLocation: false
+  });
+  const [searchRadiusKm, setSearchRadiusKm] = useState(5);
+  const [regionalListings, setRegionalListings] = useState(null);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
   const [officialListings, setOfficialListings] = useState([]);
   const [officialProvider, setOfficialProvider] = useState("");
   const [isLoadingOfficialSpots, setIsLoadingOfficialSpots] = useState(false);
   const [savedSpotIds, setSavedSpotIds] = useState([]);
+  const locationRequestSeqRef = React.useRef(0);
 
-  const loadNearbyOfficialParking = React.useCallback(async (coords, radiusMeters = 3000) => {
+  const loadNearbyOfficialParking = React.useCallback(async (coords, radiusMeters = 5000) => {
     if (!coords || !isValidCoordinate(coords.lat, coords.lng)) return [];
     setIsLoadingOfficialSpots(true);
     try {
@@ -188,6 +201,91 @@ export function AppProvider({ children }) {
       setIsLoadingOfficialSpots(false);
     }
   }, []);
+
+  /**
+   * Select a new Pan-India location or GPS pin, clear stale previous-city markers immediately,
+   * query Supabase listings in bounding box + free Overpass official lots within radiusKm.
+   */
+  const selectSearchLocation = React.useCallback(
+    async (nextLoc, radiusKmOverride = null) => {
+      if (!nextLoc || !isValidCoordinate(nextLoc.lat, nextLoc.lng)) return;
+      const effectiveRadiusKm = clampNumber(
+        radiusKmOverride !== null ? radiusKmOverride : searchRadiusKm,
+        1,
+        50,
+        5
+      );
+      const cleanLoc = {
+        lat: Number(parseFloat(nextLoc.lat).toFixed(6)),
+        lng: Number(parseFloat(nextLoc.lng).toFixed(6)),
+        label: sanitizeText(nextLoc.label || "Selected Location", { maxLength: 140 }),
+        isLiveLocation: Boolean(nextLoc.isLiveLocation),
+        searchSeq: Date.now()
+      };
+
+      const requestId = ++locationRequestSeqRef.current;
+
+      // Clear stale markers/selection from previous city immediately
+      setSelectedLocation(cleanLoc);
+      if (cleanLoc.isLiveLocation) {
+        setUserLocation({ lat: cleanLoc.lat, lng: cleanLoc.lng });
+      }
+      setSelectedListing(null);
+      setOfficialListings([]);
+      setIsSearchingLocation(true);
+      setIsLoadingOfficialSpots(true);
+
+      try {
+        const [sbBoundsRows, officialRes] = await Promise.all([
+          auth?.isSupabaseConfigured
+            ? supabaseDataService.fetchListingsByBounds({
+                lat: cleanLoc.lat,
+                lng: cleanLoc.lng,
+                radiusKm: effectiveRadiusKm
+              })
+            : Promise.resolve(null),
+          fetchNearbyOfficialParking({
+            lat: cleanLoc.lat,
+            lng: cleanLoc.lng,
+            radiusMeters: effectiveRadiusKm * 1000
+          })
+        ]);
+
+        if (requestId !== locationRequestSeqRef.current) return;
+
+        if (Array.isArray(sbBoundsRows)) {
+          setRegionalListings(sbBoundsRows);
+        } else {
+          setRegionalListings(null);
+        }
+
+        setOfficialListings(Array.isArray(officialRes?.spots) ? officialRes.spots : []);
+        setOfficialProvider(officialRes?.provider || "");
+      } catch {
+        if (requestId === locationRequestSeqRef.current) {
+          setOfficialListings([]);
+        }
+      } finally {
+        if (requestId === locationRequestSeqRef.current) {
+          setIsSearchingLocation(false);
+          setIsLoadingOfficialSpots(false);
+        }
+      }
+    },
+    [searchRadiusKm, auth?.isSupabaseConfigured]
+  );
+
+  // Update search radius cleanly while staying anchored on selectedLocation
+  const updateSearchRadiusKm = React.useCallback(
+    async (newRadiusKm) => {
+      const safeRadius = clampNumber(newRadiusKm, 1, 50, 5);
+      setSearchRadiusKm(safeRadius);
+      if (isValidCoordinate(selectedLocation?.lat, selectedLocation?.lng)) {
+        await selectSearchLocation(selectedLocation, safeRadius);
+      }
+    },
+    [selectedLocation, selectSearchLocation]
+  );
 
   const toggleSaveSpot = (spotId) => {
     if (!user?.id) {
@@ -571,6 +669,21 @@ export function AppProvider({ children }) {
       const sbListing = await supabaseDataService.createListing(localListing, verifiedUser);
       if (sbListing) {
         setListings((prev) => [sbListing, ...prev]);
+        if (isValidCoordinate(selectedLocation?.lat, selectedLocation?.lng)) {
+          const distKm = calculateHaversineDistanceKm(
+            selectedLocation.lat,
+            selectedLocation.lng,
+            sbListing.lat,
+            sbListing.lng
+          );
+          if (distKm <= searchRadiusKm) {
+            setRegionalListings((prev) =>
+              Array.isArray(prev)
+                ? [{ ...sbListing, distanceKm: distKm, distanceMeters: Math.round(distKm * 1000) }, ...prev]
+                : prev
+            );
+          }
+        }
         return sbListing;
       }
     }
@@ -903,6 +1016,13 @@ export function AppProvider({ children }) {
         setShowAIAssistant,
         userLocation,
         setUserLocation,
+        selectedLocation,
+        setSelectedLocation,
+        searchRadiusKm,
+        setSearchRadiusKm: updateSearchRadiusKm,
+        regionalListings,
+        isSearchingLocation,
+        selectSearchLocation,
         setNearbyDynamicSpots,
         officialListings,
         officialProvider,
