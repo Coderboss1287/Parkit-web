@@ -100,3 +100,5 @@
   height: 100vh;
   z-index: 9999;
 }
+
+.leaflet-control-attribution { display: none !important; }
