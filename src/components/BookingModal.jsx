@@ -374,6 +374,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
         listingId: listing.id,
         listingTitle: sanitizeText(listing.title, { maxLength: 140 }),
         category: listing.category,
+        rentalMode: rentalType,
         address: sanitizeText(listing.address, { maxLength: 260 }),
         date,
         startTime,

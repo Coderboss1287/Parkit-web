@@ -17,44 +17,247 @@ import {
   clampNumber
 } from "../utils/security";
 
+const AMENITY_TAG_MAP = [
+  { key: "isCovered", label: "Covered Canopy", match: ["covered", "canopy", "roof"] },
+  { key: "hasCCTV", label: "CCTV Surveillance", match: ["cctv", "camera"] },
+  { key: "hasSecurity", label: "24/7 Security", match: ["security", "guard"] },
+  { key: "hasEVCharging", label: "EV Charging", match: ["ev", "charging", "charger"] },
+  { key: "hasValet", label: "Valet Available", match: ["valet"] }
+];
+
+function extractCityFromLocality(locality, explicitCity = "") {
+  const cleanExplicit = sanitizeText(explicitCity || "", { maxLength: 80 });
+  if (cleanExplicit) return cleanExplicit;
+  const cleanLoc = sanitizeText(locality || "", { maxLength: 120 });
+  if (!cleanLoc) return "India";
+  const parts = cleanLoc
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : parts[0];
+}
+
+function buildListingAmenities(listingData = {}) {
+  if (Array.isArray(listingData.amenities) && listingData.amenities.length > 0) {
+    return listingData.amenities
+      .map((a) => sanitizeText(String(a || ""), { maxLength: 60 }))
+      .filter(Boolean);
+  }
+  const tags = [];
+  AMENITY_TAG_MAP.forEach(({ key, label }) => {
+    if (listingData[key]) tags.push(label);
+  });
+  return tags;
+}
+
+function hasAmenityMatch(amenitiesList, matchTokens) {
+  if (!Array.isArray(amenitiesList)) return false;
+  return amenitiesList.some((item) => {
+    const lower = String(item || "").toLowerCase();
+    return matchTokens.some((tok) => lower.includes(tok));
+  });
+}
+
+function buildListingFeatures({ schedule = {}, ownerName = "", ownerPhone = "", spatialCell = null, existingFeatures = [] } = {}) {
+  const userFeatures = Array.isArray(existingFeatures)
+    ? existingFeatures.filter((f) => typeof f === "string" && !f.startsWith("__meta:"))
+    : [];
+
+  const next = [...userFeatures];
+  const openTime = sanitizeText(schedule.openTime || "08:00", { maxLength: 10 });
+  const closeTime = sanitizeText(schedule.closeTime || "22:00", { maxLength: 10 });
+  next.push(`__meta:open:${openTime}`);
+  next.push(`__meta:close:${closeTime}`);
+
+  if (Array.isArray(schedule.recurringDays) && schedule.recurringDays.length > 0) {
+    next.push(`__meta:days:${schedule.recurringDays.map((d) => sanitizeText(d, { maxLength: 20 })).filter(Boolean).join("|")}`);
+  }
+  if (Array.isArray(schedule.blockedDates) && schedule.blockedDates.length > 0) {
+    next.push(`__meta:blocked_dates:${schedule.blockedDates.map((d) => sanitizeText(d, { maxLength: 20 })).filter(Boolean).join("|")}`);
+  }
+  if (Array.isArray(schedule.blockedSlots) && schedule.blockedSlots.length > 0) {
+    next.push(`__meta:blocked_slots:${schedule.blockedSlots.map((s) => sanitizeText(s, { maxLength: 20 })).filter(Boolean).join("|")}`);
+  }
+  if (ownerName) {
+    next.push(`__meta:owner_name:${sanitizeText(ownerName, { maxLength: 80 })}`);
+  }
+  if (ownerPhone) {
+    next.push(`__meta:owner_phone:${sanitizeText(ownerPhone, { maxLength: 32 })}`);
+  }
+  if (spatialCell?.cellId) {
+    next.push(`__meta:spatial_cell:${sanitizeText(spatialCell.cellId, { maxLength: 64 })}`);
+  }
+  return next;
+}
+
+function parseListingMetadata(row, lat, lng) {
+  const features = Array.isArray(row.features) ? row.features : [];
+  const metaMap = {};
+  const visibleFeatures = [];
+
+  features.forEach((entry) => {
+    const str = String(entry || "");
+    if (str.startsWith("__meta:")) {
+      const rest = str.slice("__meta:".length);
+      const sepIdx = rest.indexOf(":");
+      if (sepIdx > 0) {
+        metaMap[rest.slice(0, sepIdx)] = rest.slice(sepIdx + 1);
+      }
+    } else if (str.trim()) {
+      visibleFeatures.push(str);
+    }
+  });
+
+  const baseSchedule = row.schedule && typeof row.schedule === "object" ? row.schedule : {};
+  const schedule = {
+    openTime: baseSchedule.openTime || metaMap.open || "08:00",
+    closeTime: baseSchedule.closeTime || metaMap.close || "22:00",
+    recurringDays: Array.isArray(baseSchedule.recurringDays)
+      ? baseSchedule.recurringDays
+      : metaMap.days
+      ? metaMap.days.split("|").filter(Boolean)
+      : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    blockedDates: Array.isArray(baseSchedule.blockedDates)
+      ? baseSchedule.blockedDates
+      : metaMap.blocked_dates
+      ? metaMap.blocked_dates.split("|").filter(Boolean)
+      : [],
+    blockedSlots: Array.isArray(baseSchedule.blockedSlots)
+      ? baseSchedule.blockedSlots
+      : metaMap.blocked_slots
+      ? metaMap.blocked_slots.split("|").filter(Boolean)
+      : [],
+    spatialCell:
+      baseSchedule.spatialCell ||
+      (metaMap.spatial_cell ? { cellId: metaMap.spatial_cell, lat, lng } : getGlobalSpatialIndex(lat, lng))
+  };
+
+  const resolvedOwnerId = row.host_id ?? row.user_id ?? row.owner_id ?? null;
+  const rawOwner = row.owner && typeof row.owner === "object" ? row.owner : null;
+  const ownerName = sanitizeText(rawOwner?.name || metaMap.owner_name || "Verified Host", { maxLength: 80 });
+  const rawPhone = sanitizeText(rawOwner?.phone || metaMap.owner_phone || "+91 98200 •••••", { maxLength: 32 });
+  const owner = rawOwner || {
+    id: resolvedOwnerId,
+    name: ownerName,
+    type: "Verified Owner",
+    phone: rawPhone,
+    maskedPhone: rawPhone.includes("•") ? rawPhone : `${rawPhone.slice(0, 8)}•••••`,
+    verified: true,
+    responseRate: "100%",
+    responseTime: "< 5 mins"
+  };
+
+  return { schedule, owner, visibleFeatures, resolvedOwnerId };
+}
+
+function computeEndTimeFromStartAndDuration(startTime = "10:00", durationHours = 1, explicitEndTime = null, rentalMode = "hourly") {
+  if (explicitEndTime && /^\d{2}:\d{2}$/.test(String(explicitEndTime))) {
+    return String(explicitEndTime);
+  }
+  const mode = String(rentalMode || "hourly").toLowerCase();
+  const hrs = Number(durationHours) || 1;
+  if (mode === "daily" || mode === "monthly" || hrs >= 24) {
+    return "23:59";
+  }
+  const parts = String(startTime || "10:00").split(":");
+  const startH = Number.parseInt(parts[0], 10);
+  const startM = /^\d{2}$/.test(parts[1] || "") ? parts[1] : "00";
+  const safeH = Number.isFinite(startH) ? startH : 10;
+  const endH = Math.min(23, safeH + Math.max(1, Math.ceil(hrs)));
+  return `${String(endH).padStart(2, "0")}:${startM}`;
+}
+
+function deriveGatePinFromId(bookingId) {
+  const src = String(bookingId || "0000");
+  let hash = 0;
+  for (let i = 0; i < src.length; i += 1) {
+    hash = (hash * 31 + src.charCodeAt(i)) % 9000;
+  }
+  return String(1000 + Math.abs(hash));
+}
+
 function normalizeListingRecord(row) {
   if (!row) return null;
   const lat = isValidCoordinate(row.lat, row.lng) ? parseFloat(row.lat) : 19.0760;
   const lng = isValidCoordinate(row.lat, row.lng) ? parseFloat(row.lng) : 72.8777;
-  const schedule = row.schedule || {};
+  const { schedule, owner, visibleFeatures, resolvedOwnerId } = parseListingMetadata(row, lat, lng);
+
+  const amenitiesList = Array.isArray(row.amenities) ? row.amenities : [];
+  const rawImage = row.image_url ?? row.image;
+  const normalizedImage = sanitizeImageUrl(rawImage);
+  const hourlyPrice = Number(row.hourly_rate ?? row.hourly_price ?? row.hourlyPrice ?? 50);
+  const dailyPriceRaw = row.daily_rate ?? row.daily_price ?? row.dailyPrice;
+  const monthlyPriceRaw = row.monthly_rate ?? row.monthly_price ?? row.monthlyPrice;
 
   return {
     id: row.id,
     title: sanitizeText(row.title || "", { maxLength: 100 }),
-    category: row.category || "commercial",
-    locality: sanitizeText(row.locality || "India", { maxLength: 120 }),
+    category: row.category || row.parking_type || "commercial",
+    parkingType: row.parking_type || row.category || "commercial",
+    city: sanitizeText(row.city || extractCityFromLocality(row.locality), { maxLength: 80 }),
+    locality: sanitizeText(row.locality || row.city || "India", { maxLength: 120 }),
     address: sanitizeText(row.address || "", { maxLength: 200 }),
     lat,
     lng,
     latitude: lat,
     longitude: lng,
     spatialCell: schedule.spatialCell || getGlobalSpatialIndex(lat, lng),
-    hourlyPrice: Number(row.hourly_price ?? row.hourlyPrice ?? 50),
-    dailyPrice: row.daily_price !== undefined ? Number(row.daily_price) : row.dailyPrice,
-    monthlyPrice: row.monthly_price !== undefined ? Number(row.monthly_price) : row.monthlyPrice,
+    hourlyPrice,
+    dailyPrice: dailyPriceRaw !== undefined && dailyPriceRaw !== null ? Number(dailyPriceRaw) : undefined,
+    monthlyPrice: monthlyPriceRaw !== undefined && monthlyPriceRaw !== null ? Number(monthlyPriceRaw) : undefined,
     vehicleTypes: Array.isArray(row.vehicle_types)
       ? row.vehicle_types
       : Array.isArray(row.vehicleTypes)
       ? row.vehicleTypes
       : ["four_wheeler", "suv"],
-    isCovered: Boolean(row.is_covered ?? row.isCovered),
-    hasCCTV: Boolean(row.has_cctv ?? row.hasCCTV),
-    hasSecurity: Boolean(row.has_security ?? row.hasSecurity),
-    hasEVCharging: Boolean(row.has_ev_charging ?? row.hasEVCharging),
-    hasValet: Boolean(row.has_valet ?? row.hasValet),
-    isAvailable: row.is_available !== undefined ? Boolean(row.is_available) : (row.isAvailable !== false),
+    amenities: amenitiesList,
+    features: visibleFeatures,
+    isCovered:
+      row.is_covered !== undefined
+        ? Boolean(row.is_covered)
+        : row.isCovered !== undefined
+        ? Boolean(row.isCovered)
+        : hasAmenityMatch(amenitiesList, ["covered", "canopy", "roof"]),
+    hasCCTV:
+      row.has_cctv !== undefined
+        ? Boolean(row.has_cctv)
+        : row.hasCCTV !== undefined
+        ? Boolean(row.hasCCTV)
+        : hasAmenityMatch(amenitiesList, ["cctv", "camera"]),
+    hasSecurity:
+      row.has_security !== undefined
+        ? Boolean(row.has_security)
+        : row.hasSecurity !== undefined
+        ? Boolean(row.hasSecurity)
+        : hasAmenityMatch(amenitiesList, ["security", "guard"]),
+    hasEVCharging:
+      row.has_ev_charging !== undefined
+        ? Boolean(row.has_ev_charging)
+        : row.hasEVCharging !== undefined
+        ? Boolean(row.hasEVCharging)
+        : hasAmenityMatch(amenitiesList, ["ev", "charging", "charger"]),
+    hasValet:
+      row.has_valet !== undefined
+        ? Boolean(row.has_valet)
+        : row.hasValet !== undefined
+        ? Boolean(row.hasValet)
+        : hasAmenityMatch(amenitiesList, ["valet"]),
+    isAvailable:
+      row.is_available !== undefined
+        ? Boolean(row.is_available)
+        : row.status
+        ? row.status !== "inactive"
+        : row.isAvailable !== false,
+    status: row.status || (row.is_available === false ? "inactive" : "active"),
     rating: Number(row.rating ?? 5.0),
     reviewCount: Number(row.review_count ?? row.reviewCount ?? 0),
-    image: sanitizeImageUrl(row.image),
-    images: [sanitizeImageUrl(row.image)],
+    image: normalizedImage,
+    images: [normalizedImage],
     schedule,
-    owner: row.owner || { name: "Verified Host", phone: "+91 98200 •••••", verified: true },
-    ownerId: row.owner_id ?? row.ownerId ?? null,
+    owner,
+    ownerId: resolvedOwnerId,
+    hostId: row.host_id ?? resolvedOwnerId,
+    userId: row.user_id ?? resolvedOwnerId,
     description: sanitizeText(row.description || "", { maxLength: 500, allowNewlines: true }),
     createdAt: row.created_at ?? row.createdAt ?? null
   };
@@ -62,25 +265,45 @@ function normalizeListingRecord(row) {
 
 function normalizeBookingRecord(row) {
   if (!row) return null;
+  const startTime = row.start_time ?? row.startTime ?? "10:00";
+  const durationHours = Number(row.duration_hours ?? row.durationHours ?? 1);
+  const rentalMode = row.rental_mode ?? row.rentalMode ?? row.category ?? "hourly";
+  const endTime = computeEndTimeFromStartAndDuration(
+    startTime,
+    durationHours,
+    row.end_time ?? row.endTime,
+    rentalMode
+  );
+  const totalAmount = Number(row.total_amount ?? row.totalAmount ?? 50);
+  const listingTitle = sanitizeText(
+    row.spot_name ?? row.spotName ?? row.listing_title ?? row.listingTitle ?? "Parking Space",
+    { maxLength: 140 }
+  );
+  const address = sanitizeText(row.spot_address ?? row.spotAddress ?? row.address ?? "", { maxLength: 240 });
+
   return {
     id: row.id,
     userId: row.user_id ?? row.userId ?? null,
     userEmail: row.user_email ?? row.userEmail ?? "",
     userName: row.user_name ?? row.userName ?? "Customer",
     listingId: row.listing_id ?? row.listingId,
-    listingTitle: sanitizeText(row.listing_title ?? row.listingTitle ?? "", { maxLength: 100 }),
-    category: row.category || "commercial",
-    address: sanitizeText(row.address || "", { maxLength: 200 }),
-    date: row.date,
-    startTime: row.start_time ?? row.startTime,
-    endTime: row.end_time ?? row.endTime,
-    durationHours: Number(row.duration_hours ?? row.durationHours ?? 1),
-    hourlyRate: Number(row.hourly_rate ?? row.hourlyRate ?? 50),
-    rentalAmount: Number(row.rental_amount ?? row.rentalAmount ?? 50),
+    listingTitle,
+    spotName: listingTitle,
+    category: row.category || rentalMode || "hourly",
+    rentalMode,
+    address,
+    spotAddress: address,
+    date: row.booking_date ?? row.bookingDate ?? row.date ?? "",
+    bookingDate: row.booking_date ?? row.bookingDate ?? row.date ?? "",
+    startTime,
+    endTime,
+    durationHours,
+    hourlyRate: Number(row.hourly_rate ?? row.hourlyRate ?? Math.round(totalAmount / Math.max(1, durationHours))),
+    rentalAmount: Number(row.rental_amount ?? row.rentalAmount ?? totalAmount),
     platformFee: Number(row.platform_fee ?? row.platformFee ?? 0),
     gstAmount: Number(row.gst_amount ?? row.gstAmount ?? 0),
-    totalAmount: Number(row.total_amount ?? row.totalAmount ?? 50),
-    ownerEarnings: Number(row.owner_earnings ?? row.ownerEarnings ?? 0),
+    totalAmount,
+    ownerEarnings: Number(row.owner_earnings ?? row.ownerEarnings ?? Math.round(totalAmount * 0.88)),
     status: row.status || "confirmed",
     paymentMethod: row.payment_method ?? row.paymentMethod ?? "pay_at_location",
     paymentStatus: row.payment_status ?? row.paymentStatus ?? "pending_at_gate",
@@ -89,8 +312,11 @@ function normalizeBookingRecord(row) {
     vehicleNumber: row.vehicle_number ?? row.vehicleNumber ?? "",
     ownerName: row.owner_name ?? row.ownerName ?? "Verified Host",
     ownerPhone: row.owner_phone ?? row.ownerPhone ?? "",
-    pinCode: row.pin_code ?? row.pinCode ?? "",
-    qrCode: row.qr_code ?? row.qrCode ?? "",
+    pinCode: row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id),
+    qrCode:
+      row.qr_code ??
+      row.qrCode ??
+      `PKT-${String(row.id || "VERIFIED").slice(0, 8).toUpperCase()}-VERIFIED`,
     bookingCreatedAt: row.created_at ?? row.bookingCreatedAt ?? null
   };
 }
@@ -123,7 +349,7 @@ async function requireActiveSupabaseUser() {
 async function verifyListingOwnershipOrAdmin(listingId, authUserId) {
   const { data: row, error } = await supabase
     .from("listings")
-    .select("owner_id")
+    .select("*")
     .eq("id", listingId)
     .maybeSingle();
 
@@ -131,7 +357,10 @@ async function verifyListingOwnershipOrAdmin(listingId, authUserId) {
     throw new Error("Parking space not found.");
   }
 
-  if (row.owner_id === authUserId) return true;
+  const rowOwnerId = row.host_id ?? row.user_id ?? row.owner_id ?? null;
+  if (rowOwnerId === authUserId || row.host_id === authUserId || row.user_id === authUserId) {
+    return row;
+  }
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -139,7 +368,7 @@ async function verifyListingOwnershipOrAdmin(listingId, authUserId) {
     .eq("id", authUserId)
     .maybeSingle();
 
-  if (profile?.role === "admin") return true;
+  if (profile?.role === "admin") return row;
 
   throw new Error("Access denied: You can only modify or delete your own parking listings.");
 }
@@ -236,51 +465,52 @@ export const supabaseDataService = {
         throw new Error("Title, locality, and address are required.");
       }
 
-      const scheduleWithSpatial = {
-        ...(listingData.schedule || {}),
-        spatialCell
-      };
-
       const ownerName = sanitizeText(
         userProfile?.name || authUser.user_metadata?.full_name || "Verified Host",
         { maxLength: 80 }
       );
       const ownerPhone = userProfile?.phone || "+91 98200 •••••";
 
+      const cleanCategory = sanitizeText(listingData.category || "commercial", { maxLength: 32 });
+      const amenities = buildListingAmenities(listingData);
+      const features = buildListingFeatures({
+        schedule: listingData.schedule || {},
+        ownerName,
+        ownerPhone,
+        spatialCell,
+        existingFeatures: listingData.features || []
+      });
+
+      // Match exact public.listings SQL schema (omits id so Postgres generates UUID)
       const payload = {
-        id: listingData.id || "pkt-" + Date.now().toString(36),
+        host_id: authUser.id,
+        user_id: authUser.id,
         title: cleanTitle,
-        category: sanitizeText(listingData.category || "commercial", { maxLength: 32 }),
+        category: cleanCategory,
+        parking_type: sanitizeText(listingData.parkingType || cleanCategory, { maxLength: 48 }),
+        city: extractCityFromLocality(cleanLocality, listingData.city),
         locality: cleanLocality,
         address: cleanAddress,
         lat: cleanLat,
         lng: cleanLng,
-        hourly_price: clampNumber(listingData.hourlyPrice, 20, 5000, 50),
-        daily_price: listingData.dailyPrice ? clampNumber(listingData.dailyPrice, 150, 25000, 400) : null,
-        monthly_price: listingData.monthlyPrice ? clampNumber(listingData.monthlyPrice, 1000, 250000, 5000) : null,
-        vehicle_types: Array.isArray(listingData.vehicleTypes) ? listingData.vehicleTypes : ["four_wheeler", "suv"],
-        is_covered: Boolean(listingData.isCovered),
-        has_cctv: Boolean(listingData.hasCCTV),
-        has_security: Boolean(listingData.hasSecurity),
-        has_ev_charging: Boolean(listingData.hasEVCharging),
-        has_valet: Boolean(listingData.hasValet),
+        hourly_rate: clampNumber(listingData.hourlyPrice ?? listingData.hourlyRate, 20, 50000, 50),
+        daily_rate:
+          listingData.dailyPrice || listingData.dailyRate
+            ? clampNumber(listingData.dailyPrice ?? listingData.dailyRate, 150, 500000, 400)
+            : null,
+        monthly_rate:
+          listingData.monthlyPrice || listingData.monthlyRate
+            ? clampNumber(listingData.monthlyPrice ?? listingData.monthlyRate, 1000, 5000000, 5000)
+            : null,
+        vehicle_types: Array.isArray(listingData.vehicleTypes)
+          ? listingData.vehicleTypes
+          : ["four_wheeler", "suv"],
+        amenities,
+        features,
+        description: sanitizeText(listingData.description || "", { maxLength: 500, allowNewlines: true }),
+        image_url: sanitizeImageUrl(listingData.imageUrl || listingData.image),
         is_available: true,
-        rating: 5.0,
-        review_count: 0,
-        image: sanitizeImageUrl(listingData.image),
-        schedule: scheduleWithSpatial,
-        owner: {
-          id: authUser.id,
-          name: ownerName,
-          type: "Verified Owner",
-          phone: ownerPhone,
-          maskedPhone: ownerPhone ? `${ownerPhone.slice(0, 8)}•••••` : "+91 98200 •••••",
-          verified: true,
-          responseRate: "100%",
-          responseTime: "< 5 mins"
-        },
-        owner_id: authUser.id,
-        description: sanitizeText(listingData.description || "", { maxLength: 500, allowNewlines: true })
+        status: "active"
       };
 
       const { data, error } = await supabase
@@ -305,23 +535,49 @@ export const supabaseDataService = {
     if (!isSupabaseConfigured) return null;
     try {
       const authUser = await requireActiveSupabaseUser();
-      await verifyListingOwnershipOrAdmin(id, authUser.id);
+      const existingRow = await verifyListingOwnershipOrAdmin(id, authUser.id);
+      const existingMeta = parseListingMetadata(existingRow, existingRow.lat, existingRow.lng);
 
       const formatted = {};
-      if (updatedFields.hourlyPrice !== undefined) {
-        formatted.hourly_price = clampNumber(updatedFields.hourlyPrice, 20, 5000, 50);
+      if (updatedFields.hourlyPrice !== undefined || updatedFields.hourlyRate !== undefined) {
+        formatted.hourly_rate = clampNumber(
+          updatedFields.hourlyPrice ?? updatedFields.hourlyRate,
+          20,
+          50000,
+          50
+        );
       }
-      if (updatedFields.dailyPrice !== undefined) {
-        formatted.daily_price = clampNumber(updatedFields.dailyPrice, 150, 25000, 400);
+      if (updatedFields.dailyPrice !== undefined || updatedFields.dailyRate !== undefined) {
+        formatted.daily_rate = clampNumber(
+          updatedFields.dailyPrice ?? updatedFields.dailyRate,
+          150,
+          500000,
+          400
+        );
       }
-      if (updatedFields.monthlyPrice !== undefined) {
-        formatted.monthly_price = clampNumber(updatedFields.monthlyPrice, 1000, 250000, 5000);
+      if (updatedFields.monthlyPrice !== undefined || updatedFields.monthlyRate !== undefined) {
+        formatted.monthly_rate = clampNumber(
+          updatedFields.monthlyPrice ?? updatedFields.monthlyRate,
+          1000,
+          5000000,
+          5000
+        );
       }
       if (updatedFields.isAvailable !== undefined) {
         formatted.is_available = Boolean(updatedFields.isAvailable);
+        formatted.status = updatedFields.isAvailable ? "active" : "inactive";
       }
-      if (updatedFields.schedule !== undefined) {
-        formatted.schedule = updatedFields.schedule;
+      if (updatedFields.schedule !== undefined || updatedFields.features !== undefined) {
+        formatted.features = buildListingFeatures({
+          schedule: updatedFields.schedule || existingMeta.schedule,
+          ownerName: existingMeta.owner?.name,
+          ownerPhone: existingMeta.owner?.phone,
+          spatialCell: updatedFields.schedule?.spatialCell || existingMeta.schedule?.spatialCell,
+          existingFeatures: updatedFields.features || existingRow.features || []
+        });
+      }
+      if (updatedFields.amenities !== undefined) {
+        formatted.amenities = buildListingAmenities({ amenities: updatedFields.amenities });
       }
       if (updatedFields.description !== undefined) {
         formatted.description = sanitizeText(updatedFields.description, { maxLength: 500, allowNewlines: true });
@@ -391,10 +647,19 @@ export const supabaseDataService = {
 
     const cleanPlate = sanitizeVehiclePlate(bookingData.vehicleNumber || "");
     const durationHours = clampNumber(bookingData.durationHours, 0.5, 720, 1);
-    const listingId = sanitizeText(bookingData.listingId, { maxLength: 64 });
-    const bookingDate = sanitizeText(bookingData.date, { maxLength: 16 });
-    const startTime = sanitizeText(bookingData.startTime, { maxLength: 8 });
-    const endTime = sanitizeText(bookingData.endTime, { maxLength: 8 });
+    const listingId = sanitizeText(String(bookingData.listingId || ""), { maxLength: 96 });
+    const bookingDate = sanitizeText(bookingData.date || bookingData.bookingDate, { maxLength: 16 });
+    const startTime = sanitizeText(bookingData.startTime || "10:00", { maxLength: 8 });
+    const rentalMode = sanitizeText(
+      bookingData.rentalMode || bookingData.category || "hourly",
+      { maxLength: 32 }
+    );
+    const endTime = computeEndTimeFromStartAndDuration(
+      startTime,
+      durationHours,
+      bookingData.endTime,
+      rentalMode
+    );
     const vehicleType = sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 });
 
     const paymentMethod = ["upi", "card", "pay_at_location"].includes(bookingData.paymentMethod)
@@ -418,199 +683,74 @@ export const supabaseDataService = {
       5000000,
       rentalAmount + platformFee + gstAmount
     );
-    const ownerEarnings = clampNumber(bookingData.ownerEarnings, 0, 5000000, 0);
+    const ownerEarnings = clampNumber(
+      bookingData.ownerEarnings,
+      0,
+      5000000,
+      Math.round(totalAmount * 0.88)
+    );
 
-    const ensureListingRowIfMissing = async () => {
-      if (!fallbackListing?.id) return false;
-      const lat = isValidCoordinate(fallbackListing.lat, fallbackListing.lng)
-        ? parseFloat(fallbackListing.lat)
-        : 19.0760;
-      const lng = isValidCoordinate(fallbackListing.lat, fallbackListing.lng)
-        ? parseFloat(fallbackListing.lng)
-        : 72.8777;
-      const spatialCell = fallbackListing.spatialCell || getGlobalSpatialIndex(lat, lng);
+    // Check overlapping reservations using exact public.bookings columns (booking_date, start_time, duration_hours)
+    const { data: existingSlots } = await supabase
+      .from("bookings")
+      .select("id, start_time, duration_hours, rental_mode, status")
+      .eq("listing_id", listingId)
+      .eq("booking_date", bookingDate)
+      .neq("status", "cancelled");
 
-      const { error: insertListingErr } = await supabase.from("listings").insert({
-        id: listingId,
-        title: sanitizeText(fallbackListing.title || bookingData.listingTitle || "Parking Bay", { maxLength: 100 }),
-        category: sanitizeText(fallbackListing.category || bookingData.category || "commercial", { maxLength: 32 }),
-        locality: sanitizeText(fallbackListing.locality || "India", { maxLength: 120 }),
-        address: sanitizeText(fallbackListing.address || bookingData.address || "India", { maxLength: 200 }),
-        lat,
-        lng,
-        hourly_price: hourlyRate,
-        daily_price: fallbackListing.dailyPrice ? Number(fallbackListing.dailyPrice) : null,
-        monthly_price: fallbackListing.monthlyPrice ? Number(fallbackListing.monthlyPrice) : null,
-        vehicle_types: Array.isArray(fallbackListing.vehicleTypes)
-          ? fallbackListing.vehicleTypes
-          : ["four_wheeler", "suv"],
-        is_covered: Boolean(fallbackListing.isCovered),
-        has_cctv: Boolean(fallbackListing.hasCCTV),
-        has_security: Boolean(fallbackListing.hasSecurity),
-        has_ev_charging: Boolean(fallbackListing.hasEVCharging),
-        has_valet: Boolean(fallbackListing.hasValet),
-        is_available: true,
-        image: sanitizeImageUrl(fallbackListing.image),
-        schedule: { ...(fallbackListing.schedule || {}), spatialCell },
-        owner: fallbackListing.owner || { name: "Verified Host", phone: "+91 98200 •••••", verified: true },
-        owner_id: null,
-        description: sanitizeText(fallbackListing.description || "", { maxLength: 500, allowNewlines: true })
+    if (Array.isArray(existingSlots) && existingSlots.length > 0) {
+      const hasOverlap = existingSlots.some((slot) => {
+        const slotStart = slot.start_time || "00:00";
+        const slotEnd = computeEndTimeFromStartAndDuration(
+          slotStart,
+          slot.duration_hours || 1,
+          null,
+          slot.rental_mode || "hourly"
+        );
+        return startTime < slotEnd && endTime > slotStart;
       });
-      return !insertListingErr || insertListingErr.code === "23505";
-    };
-
-    const baseRpcParams = {
-      p_listing_id: listingId,
-      p_date: bookingDate,
-      p_start_time: startTime,
-      p_end_time: endTime,
-      p_duration_hours: durationHours,
-      p_vehicle_type: vehicleType,
-      p_vehicle_number: cleanPlate
-    };
-
-    const extendedRpcParams = {
-      ...baseRpcParams,
-      p_payment_method: paymentMethod,
-      p_payment_status: paymentStatus,
-      p_transaction_id: transactionId,
-      p_gst_amount: gstAmount,
-      p_hourly_rate: hourlyRate,
-      p_rental_amount: rentalAmount,
-      p_platform_fee: platformFee,
-      p_total_amount: totalAmount,
-      p_owner_earnings: ownerEarnings
-    };
-
-    const runRpc = async (params) => {
-      let result = await supabase.rpc("create_booking_atomic", params);
-      if (
-        result.error &&
-        (result.error.code === "P0002" || result.error.message?.includes("Parking listing not found"))
-      ) {
-        const seeded = await ensureListingRowIfMissing();
-        if (seeded) {
-          result = await supabase.rpc("create_booking_atomic", params);
-        }
-      }
-      return result;
-    };
-
-    let { data, error } = await runRpc(extendedRpcParams);
-
-    // Fallback to legacy 7-param RPC signature if schema.sql RPC has not been updated on Supabase yet
-    if (error && (error.code === "PGRST202" || error.message?.includes("Could not find the function"))) {
-      const legacyResult = await runRpc(baseRpcParams);
-      data = legacyResult.data;
-      error = legacyResult.error;
-
-      if (!error && data?.id) {
-        const { data: updatedRow, error: patchErr } = await supabase
-          .from("bookings")
-          .update({
-            gst_amount: gstAmount,
-            payment_method: paymentMethod,
-            payment_status: paymentStatus,
-            transaction_id: transactionId,
-            hourly_rate: hourlyRate,
-            rental_amount: rentalAmount,
-            platform_fee: platformFee,
-            total_amount: totalAmount,
-            owner_earnings: ownerEarnings
-          })
-          .eq("id", data.id)
-          .select()
-          .maybeSingle();
-
-        if (!patchErr && updatedRow) {
-          data = updatedRow;
-        }
-      }
-    }
-
-    // Fallback direct RLS-authenticated insert if create_booking_atomic RPC does not exist at all
-    if (error && (error.code === "PGRST202" || error.message?.includes("Could not find the function"))) {
-      await ensureListingRowIfMissing();
-
-      const { data: overlaps } = await supabase
-        .from("bookings")
-        .select("id")
-        .eq("listing_id", listingId)
-        .eq("date", bookingDate)
-        .neq("status", "cancelled")
-        .lt("start_time", endTime)
-        .gt("end_time", startTime)
-        .limit(1);
-
-      if (Array.isArray(overlaps) && overlaps.length > 0) {
+      if (hasOverlap) {
         throw new Error(
-          "Double-booking prevented: This slot is already booked by another driver for this time window. Please pick another time slot."
+          "Double-booking prevented: This slot is already booked for this time window. Please pick another time slot."
         );
       }
-
-      const bookingId = "PKT-" + Math.floor(1000 + Math.random() * 9000);
-      const pinCode = Math.floor(1000 + Math.random() * 9000).toString().padStart(4, "0");
-      const baseInsertPayload = {
-        id: bookingId,
-        user_id: authUser.id,
-        user_email: (authUser.email || bookingData.userEmail || "").toLowerCase(),
-        user_name: sanitizeText(
-          authUser.user_metadata?.full_name || bookingData.userName || "Customer",
-          { maxLength: 80 }
-        ),
-        listing_id: listingId,
-        listing_title: sanitizeText(bookingData.listingTitle || fallbackListing?.title || "Parking Bay", { maxLength: 100 }),
-        category: sanitizeText(bookingData.category || fallbackListing?.category || "commercial", { maxLength: 32 }),
-        address: sanitizeText(bookingData.address || fallbackListing?.address || "", { maxLength: 200 }),
-        date: bookingDate,
-        start_time: startTime,
-        end_time: endTime,
-        duration_hours: durationHours,
-        hourly_rate: hourlyRate,
-        rental_amount: rentalAmount,
-        platform_fee: platformFee,
-        total_amount: totalAmount,
-        owner_earnings: ownerEarnings,
-        status: "confirmed",
-        vehicle_type: vehicleType,
-        vehicle_number: cleanPlate,
-        owner_name: sanitizeText(bookingData.ownerName || fallbackListing?.owner?.name || "Verified Host", { maxLength: 80 }),
-        owner_phone: sanitizeText(bookingData.ownerPhone || fallbackListing?.owner?.maskedPhone || "", { maxLength: 24 }),
-        pin_code: pinCode,
-        qr_code: `${bookingId}-GATE-VERIFIED`
-      };
-
-      let insertResult = await supabase
-        .from("bookings")
-        .insert({
-          ...baseInsertPayload,
-          gst_amount: gstAmount,
-          payment_method: paymentMethod,
-          payment_status: paymentStatus,
-          transaction_id: transactionId
-        })
-        .select()
-        .single();
-
-      // Retry without extended payment columns if live DB columns are not migrated yet
-      if (insertResult.error && insertResult.error.code === "PGRST204") {
-        insertResult = await supabase
-          .from("bookings")
-          .insert(baseInsertPayload)
-          .select()
-          .single();
-      }
-
-      data = insertResult.data;
-      error = insertResult.error;
     }
+
+    const spotName = sanitizeText(
+      bookingData.listingTitle || bookingData.spotName || fallbackListing?.title || "Parking Bay",
+      { maxLength: 140 }
+    );
+    const spotAddress = sanitizeText(
+      bookingData.address || bookingData.spotAddress || fallbackListing?.address || "India",
+      { maxLength: 240 }
+    );
+
+    // Insert exact columns matching public.bookings SQL schema (omits id so Postgres generates UUID)
+    const insertPayload = {
+      user_id: authUser.id,
+      listing_id: listingId,
+      spot_name: spotName,
+      spot_address: spotAddress,
+      rental_mode: rentalMode,
+      booking_date: bookingDate,
+      start_time: startTime,
+      duration_hours: durationHours,
+      vehicle_type: vehicleType,
+      vehicle_number: cleanPlate,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+      transaction_id: transactionId,
+      total_amount: totalAmount,
+      status: "confirmed"
+    };
+
+    const { data, error } = await supabase
+      .from("bookings")
+      .insert(insertPayload)
+      .select()
+      .single();
 
     if (error) {
-      if (error.message?.includes("Double-booking conflict") || error.code === "23P01") {
-        throw new Error(
-          "Double-booking prevented: This slot is already booked by another driver for this time window. Please pick another time slot."
-        );
-      }
       throw new Error(error.message || "Failed to confirm parking reservation.");
     }
 
@@ -618,8 +758,25 @@ export const supabaseDataService = {
     return normalized
       ? {
           ...normalized,
-          gstAmount: normalized.gstAmount || gstAmount,
-          totalAmount: normalized.totalAmount || totalAmount,
+          userEmail: (authUser.email || bookingData.userEmail || "").toLowerCase(),
+          userName: sanitizeText(
+            authUser.user_metadata?.full_name || bookingData.userName || "Customer",
+            { maxLength: 80 }
+          ),
+          endTime,
+          hourlyRate,
+          rentalAmount,
+          platformFee,
+          gstAmount,
+          ownerEarnings,
+          ownerName: sanitizeText(
+            bookingData.ownerName || fallbackListing?.owner?.name || "Verified Host",
+            { maxLength: 80 }
+          ),
+          ownerPhone: sanitizeText(
+            bookingData.ownerPhone || fallbackListing?.owner?.maskedPhone || "",
+            { maxLength: 24 }
+          ),
           paymentMethod: bookingData.paymentMethod || normalized.paymentMethod,
           paymentStatus: bookingData.paymentStatus || normalized.paymentStatus,
           transactionId: bookingData.transactionId || normalized.transactionId

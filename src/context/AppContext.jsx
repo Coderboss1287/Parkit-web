@@ -574,6 +574,8 @@ export function AppProvider({ children }) {
     const isAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
     return (
       targetListing.ownerId === verifiedUser.id ||
+      targetListing.hostId === verifiedUser.id ||
+      targetListing.userId === verifiedUser.id ||
       targetListing.owner?.id === verifiedUser.id ||
       isAdmin
     );

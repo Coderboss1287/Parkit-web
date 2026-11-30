@@ -259,7 +259,10 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                     {/* Action Bar */}
                     <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                       <div className="text-[11px] text-slate-500 font-medium">
-                        Host: <strong>{b.ownerName}</strong> ({b.ownerPhone})
+                        Host: <strong>{b.ownerName || targetListing?.owner?.name || "Verified Host"}</strong>
+                        {(b.ownerPhone || targetListing?.owner?.maskedPhone)
+                          ? ` (${b.ownerPhone || targetListing?.owner?.maskedPhone})`
+                          : ""}
                       </div>
 
                       <div className="flex items-center gap-2">

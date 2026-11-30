@@ -51,7 +51,13 @@ export default function GiveToRentDashboard() {
   const myListings = isSuperAdmin
     ? listings
     : isAuthenticated && user?.id
-    ? listings.filter((l) => l.ownerId === user.id || l.owner?.id === user.id)
+    ? listings.filter(
+        (l) =>
+          l.ownerId === user.id ||
+          l.hostId === user.id ||
+          l.userId === user.id ||
+          l.owner?.id === user.id
+      )
     : [];
 
   const myListingIds = new Set(myListings.map((l) => l.id));
