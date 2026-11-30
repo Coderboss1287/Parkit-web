@@ -102,3 +102,5 @@
 }
 
 .leaflet-control-attribution { display: none !important; }
+
+.leaflet-bottom.leaflet-right .leaflet-control-attribution { right: auto !important; left: 10px !important; position: fixed !important; bottom: 10px !important; }
