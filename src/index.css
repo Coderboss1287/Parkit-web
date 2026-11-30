@@ -75,6 +75,10 @@
   border-radius: 1rem;
 }
 
+.leaflet-control-attribution {
+  display: none !important;
+}
+
 .custom-marker {
   display: flex;
   align-items: center;

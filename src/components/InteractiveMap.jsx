@@ -74,7 +74,8 @@ export default function InteractiveMap({
     const map = L.map(mapContainerRef.current, {
       center: [initialLat, initialLng],
       zoom: 13,
-      zoomControl: false
+      zoomControl: false,
+      attributionControl: false
     });
 
     const initialStyleConfig = ATLAS_MAP_STYLES[currentStyle] || ATLAS_MAP_STYLES.voyager;
