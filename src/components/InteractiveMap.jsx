@@ -17,11 +17,9 @@ import {
   Car,
   Bike,
   Footprints,
-  Server,
-  Activity,
   Bookmark
 } from "lucide-react";
-import atlasMaps, { ATLAS_MAP_STYLES, ATLAS_TILE_STYLES } from "../services/atlasMapsClient";
+import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
 import { buildGoogleMapsNavigateUrl } from "../services/officialParkingService";
 import {
   escapeHtml,
@@ -63,22 +61,8 @@ export default function InteractiveMap({
   const [nearbyPoiType, setNearbyPoiType] = useState(null);
   const [isScanningPoi, setIsScanningPoi] = useState(false);
   const [clickedAddress, setClickedAddress] = useState(null);
-  const [isBackendActive, setIsBackendActive] = useState(false);
 
   const activeRoute = externalRoute || internalRoute;
-
-  // Check backend health periodically
-  useEffect(() => {
-    atlasMaps.checkBackendHealth().then((isUp) => setIsBackendActive(isUp));
-    const unsub = atlasMaps.onModeChange((isUp) => setIsBackendActive(isUp));
-    const interval = setInterval(() => {
-      atlasMaps.checkBackendHealth().then((isUp) => setIsBackendActive(isUp));
-    }, 20000);
-    return () => {
-      unsub();
-      clearInterval(interval);
-    };
-  }, []);
 
   // Initialize Leaflet Map
   useEffect(() => {
@@ -115,7 +99,7 @@ export default function InteractiveMap({
     // Invalidate size after layout render to eliminate grey borders/gaps
     setTimeout(() => map.invalidateSize(), 150);
 
-    // Click on map -> Reverse Geocode via ATLAS MAPS API
+    // Click on map -> Reverse Geocode via OpenStreetMap
     map.on("click", async (e) => {
       const { lat, lng } = e.latlng;
       if (!isValidCoordinate(lat, lng)) return;
@@ -125,7 +109,7 @@ export default function InteractiveMap({
         setClickedAddress({ lat, lng, text: `${lat.toFixed(4)}, ${lng.toFixed(4)}`, loading: false });
         return;
       }
-      setClickedAddress({ lat, lng, text: "Reverse geocoding via ATLAS...", loading: true });
+      setClickedAddress({ lat, lng, text: "Finding street address...", loading: true });
       try {
         const rev = await atlasMaps.reverseGeocode(lat, lng);
         setClickedAddress({ lat, lng, text: rev.displayName, source: rev.source, loading: false });
@@ -446,7 +430,7 @@ export default function InteractiveMap({
       {/* Map Container */}
       <div ref={mapContainerRef} className="w-full h-full min-h-[500px] flex-1 z-0" />
 
-      {/* Top Bar Controls: Styles, POI Scanners & Engine Status */}
+      {/* Top Bar Controls: Styles, POI Scanners & GPS */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         {/* Left: Style Switcher & POI Tools */}
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
@@ -458,10 +442,10 @@ export default function InteractiveMap({
               onChange={(e) => handleStyleChange(e.target.value)}
               className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
             >
-              <option value="voyager">Atlas Voyager Streets (Key-Free OSM)</option>
-              <option value="dark">Atlas Dark Matter (Key-Free Night Mode)</option>
-              <option value="satellite">Atlas World Satellite (Key-Free Aerial)</option>
-              <option value="topo">Atlas Terrain & Topo (Key-Free)</option>
+              <option value="voyager">Standard Streets</option>
+              <option value="dark">Dark Mode</option>
+              <option value="satellite">World Satellite</option>
+              <option value="topo">Terrain &amp; Topo</option>
             </select>
           </div>
 
@@ -496,32 +480,8 @@ export default function InteractiveMap({
           </button>
         </div>
 
-        {/* Right: Engine Status Pill & GPS */}
+        {/* Right: GPS */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
-          {/* Status Badge */}
-          <div
-            className={`px-2.5 py-1 rounded-xl shadow-md border text-[11px] font-bold flex items-center gap-1.5 backdrop-blur-md ${
-              isBackendActive
-                ? "bg-emerald-50/95 border-emerald-200 text-emerald-800"
-                : "bg-blue-50/95 border-blue-200 text-blue-800"
-            }`}
-            title={
-              isBackendActive
-                ? "Connected to FastAPI Backend (port 8000) with X-API-Key Auth"
-                : "FastAPI offline. Automatic Direct-Adapter Fallback is active (100% resilient)."
-            }
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                isBackendActive ? "bg-emerald-500 animate-pulse" : "bg-sky-500 animate-pulse"
-              }`}
-            />
-            <span className="hidden sm:inline">
-              {isBackendActive ? "ATLAS Gateway Active (:8000)" : "ATLAS Direct Fallback Mode"}
-            </span>
-            <span className="sm:hidden">{isBackendActive ? "Gateway" : "Fallback"}</span>
-          </div>
-
           {/* GPS Button */}
           <button
             onClick={onLocateUser}
@@ -540,7 +500,7 @@ export default function InteractiveMap({
             <Compass className="w-4 h-4 text-cyan-400 flex-shrink-0 animate-spin" />
             <div className="text-xs truncate">
               <span className="text-[10px] text-cyan-300 font-extrabold uppercase block">
-                Reverse Geocode ({clickedAddress.source || "ATLAS"})
+                {clickedAddress.source || "OpenStreetMap"}
               </span>
               <span className="font-semibold text-slate-100">{clickedAddress.text}</span>
             </div>
@@ -569,7 +529,7 @@ export default function InteractiveMap({
         </div>
       )}
 
-      {/* Active ATLAS Route Banner / Drawer Overlay */}
+      {/* Active In-App Route Banner / Drawer Overlay */}
       {activeRoute && (
         <div className="absolute bottom-4 left-4 right-4 md:left-6 md:right-auto md:w-[420px] z-30 bg-slate-900/95 backdrop-blur-md text-white rounded-3xl p-5 shadow-2xl border border-slate-700 animate-fadeIn space-y-3">
           <div className="flex items-start justify-between">
@@ -577,7 +537,7 @@ export default function InteractiveMap({
               <div className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">
-                  ATLAS ROUTING ENGINE • {activeRoute.provider}
+                  TURN-BY-TURN ROUTE • {activeRoute.provider}
                 </span>
               </div>
               <h4 className="text-base font-black text-white mt-0.5 truncate">
@@ -805,7 +765,7 @@ export default function InteractiveMap({
                 className="py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-parkit-royal text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Navigation className="w-3.5 h-3.5 text-parkit-royal" />
-                <span>{isRouting ? "Calculating..." : "ATLAS Route"}</span>
+                <span>{isRouting ? "Calculating..." : "Show Route"}</span>
               </button>
               <button
                 type="button"

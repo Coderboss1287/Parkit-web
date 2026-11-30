@@ -320,7 +320,7 @@ export default function ParkingDetailsModal({
                   className="px-4 py-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Navigation className="w-4 h-4 text-parkit-royal" />
-                  <span>ATLAS Route</span>
+                  <span>Show Route</span>
                 </button>
 
                 <a

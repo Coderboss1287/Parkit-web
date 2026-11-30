@@ -1,12 +1,8 @@
 /**
- * ATLAS MAPS API — Unified Geospatial Client SDK (Hybrid Dual-Mode Engine)
+ * PARKIT Map & Geospatial Client (Keyless OpenStreetMap + Optional Local Backend)
  *
- * Mode 1 (Primary): Direct calls to ATLAS MAPS API FastAPI Backend (port 8000)
- *                   using X-API-Key header authentication.
- * Mode 2 (Automatic Fallback): If the backend is unavailable or offline,
- *                   automatically falls back to upstream open geospatial APIs
- *                   (Nominatim, Project OSRM, Overpass API) and client-side
- *                   IUGG Haversine math so PARKIT NEVER breaks.
+ * Uses keyless OpenStreetMap tiles, Nominatim/Photon geocoding,
+ * Project OSRM routing, Overpass POIs, and client-side IUGG Haversine math.
  */
 
 import {
@@ -18,10 +14,6 @@ import {
 const DEFAULT_API_URL = isAllowedBackendOrigin(import.meta.env.VITE_ATLAS_API_URL)
   ? import.meta.env.VITE_ATLAS_API_URL.trim()
   : "";
-const DEFAULT_API_KEY =
-  typeof import.meta.env.VITE_ATLAS_API_KEY === "string"
-    ? import.meta.env.VITE_ATLAS_API_KEY.trim()
-    : "";
 
 // Standard IUGG Earth Radius in meters
 const IUGG_EARTH_RADIUS_METERS = 6371008.8;
@@ -70,35 +62,35 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
-// Available tile styles (100% Key-Free, Zero-Watermark)
+// Available tile styles (100% Key-Free OpenStreetMap / Esri / OpenTopoMap)
 export const ATLAS_MAP_STYLES = {
   voyager: {
     id: "voyager",
-    name: "Atlas Voyager Streets (Key-Free OSM)",
+    name: "Standard Streets",
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     filter: "contrast(1.04) saturate(1.08)",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • ATLAS MAPS API',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19
   },
   dark: {
     id: "dark",
-    name: "Atlas Dark Matter (Key-Free Night Mode)",
+    name: "Dark Mode",
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     filter: "invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%)",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • ATLAS MAPS API',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19
   },
   satellite: {
     id: "satellite",
-    name: "Atlas World Satellite (Key-Free Aerial)",
+    name: "World Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     filter: "none",
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics • ATLAS MAPS API',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
     maxZoom: 19
   },
   topo: {
     id: "topo",
-    name: "Atlas Terrain & Topo (Key-Free)",
+    name: "Terrain & Topo",
     url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
     filter: "none",
     attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap',
@@ -118,14 +110,14 @@ function getLocalUserRegistry() {
   try {
     const raw = localStorage.getItem(REGISTRY_STORAGE_KEY);
     if (raw) return JSON.parse(raw);
-  } catch {}
+  } catch { }
   return [];
 }
 
 function saveLocalUserRegistry(users) {
   try {
     localStorage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(users));
-  } catch {}
+  } catch { }
 }
 
 async function hashPasswordWebCrypto(password) {
@@ -284,25 +276,16 @@ function formatIndianLocationParts({ addr = {}, primaryName = "", displayName = 
 }
 
 class AtlasMapsClient {
-  constructor(baseUrl = DEFAULT_API_URL, apiKey = DEFAULT_API_KEY) {
+  constructor(baseUrl = DEFAULT_API_URL) {
     const validatedUrl = isAllowedBackendOrigin(baseUrl) ? baseUrl.trim().replace(/\/+$/, "") : "";
     this.baseUrl = validatedUrl;
-    this.apiKey = typeof apiKey === "string" ? apiKey.trim() : "";
     this.backendHealthy = null;
     this.lastHealthCheck = 0;
     this.modeListeners = new Set();
   }
 
   _getHeaders(extra = {}) {
-    const headers = { Accept: "application/json", ...extra };
-    if (this.apiKey) {
-      headers["X-API-Key"] = this.apiKey;
-    }
-    return headers;
-  }
-
-  setApiKey(newKey) {
-    this.apiKey = typeof newKey === "string" ? newKey.trim() : "";
+    return { Accept: "application/json", ...extra };
   }
 
   onModeChange(listener) {
@@ -413,10 +396,10 @@ class AtlasMapsClient {
             city: item.city,
             state: item.state,
             country: item.country,
-            source: "ATLAS Gateway"
+            source: "OpenStreetMap"
           }));
         }
-      } catch {}
+      } catch { }
     }
 
     // Direct Browser Fallback: Nominatim (Throttled & Cached per OSM Fair Use Policy)
@@ -430,7 +413,7 @@ class AtlasMapsClient {
           return parsed.data;
         }
       }
-    } catch {}
+    } catch { }
 
     try {
       await throttleNominatimRequest();
@@ -459,7 +442,7 @@ class AtlasMapsClient {
 
       try {
         localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: results }));
-      } catch {}
+      } catch { }
 
       return results;
     } catch {
@@ -487,7 +470,7 @@ class AtlasMapsClient {
           return parsed.data.slice(0, safeLimit);
         }
       }
-    } catch {}
+    } catch { }
 
     const isPinCode = /^\d{6}$/.test(cleanQuery);
 
@@ -619,7 +602,7 @@ class AtlasMapsClient {
     if (deduped.length > 0) {
       try {
         localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: deduped }));
-      } catch {}
+      } catch { }
     }
 
     return deduped;
@@ -697,7 +680,7 @@ class AtlasMapsClient {
           };
         }
       }
-    } catch {}
+    } catch { }
 
     // 2. Try ipwho.is
     try {
@@ -720,7 +703,7 @@ class AtlasMapsClient {
           };
         }
       }
-    } catch {}
+    } catch { }
 
     // Default pan-India fallback
     return {
@@ -765,7 +748,7 @@ class AtlasMapsClient {
           return parsed.data;
         }
       }
-    } catch {}
+    } catch { }
 
     const isBackendUp = await this.checkBackendHealth();
     if (isBackendUp) {
@@ -784,14 +767,14 @@ class AtlasMapsClient {
             state: "",
             lat: data.latitude,
             lng: data.longitude,
-            source: "ATLAS Gateway"
+            source: "OpenStreetMap"
           };
           try {
             localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: result }));
-          } catch {}
+          } catch { }
           return result;
         }
-      } catch {}
+      } catch { }
     }
 
     // Direct Nominatim Adapter (zoom=18, addressdetails=1, throttled per OSM policy)
@@ -822,12 +805,12 @@ class AtlasMapsClient {
         postcode: formatted.postcode,
         lat: parseFloat(item.lat || latNum),
         lng: parseFloat(item.lon || lngNum),
-        source: "ATLAS OpenStreetMap Adapter"
+        source: "OpenStreetMap"
       };
 
       try {
         localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: result }));
-      } catch {}
+      } catch { }
 
       return result;
     } catch {
@@ -878,10 +861,10 @@ class AtlasMapsClient {
             profile: data.profile,
             leafletCoords: leafletCoords.length > 0 ? leafletCoords : [[startLat, startLng], [endLat, endLng]],
             steps: data.steps || [],
-            provider: `${data.provider} (via ATLAS Gateway)`
+            provider: data.provider || "OpenStreetMap"
           };
         }
-      } catch {}
+      } catch { }
     }
 
     // Direct OSRM Fallback (throttled)
@@ -940,7 +923,7 @@ class AtlasMapsClient {
           };
         }
       }
-    } catch {}
+    } catch { }
 
     // Geodesic corridor fallback
     const estRoadKm = Math.round(straight.distanceKm * 1.25 * 100) / 100;
@@ -995,10 +978,10 @@ class AtlasMapsClient {
               name: sanitizeText(p.name || "POI", { maxLength: 100 })
             })),
             count: data.count || 0,
-            provider: `${data.provider} (via ATLAS Gateway)`
+            provider: data.provider || "OpenStreetMap"
           };
         }
-      } catch {}
+      } catch { }
     }
 
     // Direct Browser Fallback: Overpass API (throttled 2000ms)
@@ -1070,7 +1053,7 @@ class AtlasMapsClient {
         headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1281,7 +1264,7 @@ class AtlasMapsClient {
         headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1297,7 +1280,7 @@ class AtlasMapsClient {
         body: JSON.stringify(listingData)
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1314,7 +1297,7 @@ class AtlasMapsClient {
         body: JSON.stringify(updatedFields)
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1330,7 +1313,7 @@ class AtlasMapsClient {
         headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1347,7 +1330,7 @@ class AtlasMapsClient {
         headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1390,7 +1373,7 @@ class AtlasMapsClient {
         headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1405,7 +1388,7 @@ class AtlasMapsClient {
         headers: this._getHeaders()
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -1422,7 +1405,7 @@ class AtlasMapsClient {
         body: JSON.stringify(messageData)
       });
       if (res.ok) return await res.json();
-    } catch {}
+    } catch { }
     return null;
   }
 }

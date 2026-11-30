@@ -238,7 +238,7 @@ export default function AddListingModal({ isOpen, onClose }) {
           address: geo.formattedAddress || prev.address
         }));
       }
-      setAutoLocateStatus(`✓ ${labelPrefix}: ${newLat.toFixed(4)}, ${newLng.toFixed(4)} (via ATLAS Reverse Geocode)`);
+      setAutoLocateStatus(`✓ ${labelPrefix}: ${newLat.toFixed(4)}, ${newLng.toFixed(4)} (Street address synced)`);
     } catch {
       setAutoLocateStatus(`✓ ${labelPrefix}: ${newLat.toFixed(4)}, ${newLng.toFixed(4)}`);
     }
@@ -274,7 +274,7 @@ export default function AddListingModal({ isOpen, onClose }) {
           attributionControl: false
         });
 
-        // Atlas Voyager OpenStreetMap tile layer
+        // OpenStreetMap standard street tile layer
         L.tileLayer(ATLAS_MAP_STYLES.voyager.url, {
           maxZoom: 19
         }).addTo(map);
@@ -467,7 +467,7 @@ export default function AddListingModal({ isOpen, onClose }) {
       updatePinAndMap(snapLat, snapLng, 17);
       setIsLocatingStatusApprox(false);
       setAutoLocateStatus(
-        `✓ Address Pin Locked: ${snapLat.toFixed(4)}, ${snapLng.toFixed(4)} (${item.source || "ATLAS Geocoder"})`
+        `✓ Address Pin Locked: ${snapLat.toFixed(4)}, ${snapLng.toFixed(4)} (${item.source || "OpenStreetMap"})`
       );
     }
   };
@@ -845,11 +845,11 @@ export default function AddListingModal({ isOpen, onClose }) {
 
             {/* Coordinates Block & Mandatory Interactive 220px Leaflet Mini-Map Right Below */}
             <div className="space-y-3">
-              {/* Latitude (ATLAS) & Longitude (ATLAS) Inputs */}
+              {/* Latitude & Longitude Inputs */}
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
-                    Latitude (ATLAS)
+                    Latitude
                   </label>
                   <input
                     type="number"
@@ -864,7 +864,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                 </div>
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
-                    Longitude (ATLAS)
+                    Longitude
                   </label>
                   <input
                     type="number"
@@ -912,10 +912,10 @@ export default function AddListingModal({ isOpen, onClose }) {
                 <div className="relative w-full h-[220px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner z-0">
                   <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-                  {/* Top-Right Atlas Voyager Attribution Pill */}
+                  {/* Top-Right OpenStreetMap Pill */}
                   <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-xl shadow-md border border-slate-200 text-[10px] font-black text-slate-700 pointer-events-none">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>Atlas Voyager OSM</span>
+                    <span>OpenStreetMap</span>
                   </div>
 
                   {/* Bottom-Right Crosshair "Center on Pin" Button */}

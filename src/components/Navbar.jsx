@@ -5,15 +5,12 @@ import {
   Car,
   Building2,
   Calendar,
-  Sparkles,
-  User,
   LogOut,
   PlusCircle,
   Menu,
   X,
   Compass,
   Repeat,
-  ShieldCheck,
   Bot
 } from "lucide-react";
 
@@ -125,15 +122,6 @@ export default function Navbar() {
             {/* Currency Pill */}
             <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
               <span>₹ INR</span>
-            </div>
-
-            {/* ATLAS MAPS API Engine Pill */}
-            <div
-              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-cyan-300 text-[11px] font-mono shadow-sm"
-              title="ATLAS MAPS API: Hybrid Dual-Mode Engine Active (X-API-Key Enabled)"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-              <span>ATLAS MAPS API</span>
             </div>
 
             {/* AI Assistant Button */}
