@@ -78,6 +78,9 @@ export default function InteractiveMap({
       attributionControl: false
     });
 
+    // Place attribution cleanly in the bottom-left so the bottom-right "Ask PARKIT AI" corner stays clear
+    L.control.attribution({ position: "bottomleft" }).addTo(map);
+
     const initialStyleConfig = ATLAS_MAP_STYLES[currentStyle] || ATLAS_MAP_STYLES.voyager;
     tileLayerRef.current = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: initialStyleConfig.attribution,
@@ -427,7 +430,7 @@ export default function InteractiveMap({
   };
 
   return (
-    <div className="relative w-full h-full min-h-[500px] rounded-3xl overflow-hidden shadow-premium border border-slate-200/80 bg-slate-100 flex flex-col">
+    <div className="relative z-0 w-full h-full min-h-[500px] rounded-3xl overflow-hidden shadow-premium border border-slate-200/80 bg-slate-100 flex flex-col">
       {/* Map Container */}
       <div ref={mapContainerRef} className="w-full h-full min-h-[500px] flex-1 z-0" />
 

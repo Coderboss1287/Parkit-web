@@ -1052,7 +1052,7 @@ export default function RentItDashboard() {
               onClearRoute={() => setActiveRoute(null)}
             />
             {filteredListings.length === 0 && (
-              <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[450] w-[92%] max-w-lg">
+              <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-lg">
                 {renderEmptyState(true)}
               </div>
             )}
@@ -1099,8 +1099,10 @@ export default function RentItDashboard() {
 
       {/* Floating AI Helper Pill */}
       <button
+        type="button"
         onClick={() => setShowAIAssistant(true)}
-        className="fixed bottom-6 right-6 z-40 px-4 py-3 bg-gradient-to-r from-parkit-royal to-parkit-sky text-white rounded-full shadow-2xl hover:scale-105 active:scale-95 transition flex items-center gap-2 font-bold text-xs shadow-glow-royal"
+        className="fixed bottom-6 right-6 z-[45] px-4 py-3 bg-gradient-to-r from-parkit-royal to-parkit-sky text-white rounded-full shadow-2xl hover:scale-105 active:scale-95 transition flex items-center gap-2 font-bold text-xs shadow-glow-royal cursor-pointer"
+        aria-label="Ask PARKIT AI"
       >
         <Bot className="w-4 h-4 text-cyan-200 animate-bounce" />
         <span>Ask PARKIT AI</span>
