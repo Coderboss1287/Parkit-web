@@ -111,7 +111,7 @@ export default function LandingPage() {
               transition={{ duration: 0.6, delay: 0.2 }}
               className="mt-3.5 sm:mt-4 text-xs sm:text-base lg:text-lg text-slate-600 font-medium max-w-2xl mx-auto px-1 sm:px-0 leading-relaxed"
             >
-              Find parking nearby or turn your empty parking space into income. Guaranteed reservations across Mumbai, Navi Mumbai, and Thane.
+              Find parking nearby or turn your empty parking space into income. Guaranteed reservations across India.
             </motion.p>
 
             {/* Dual CTAs */}
