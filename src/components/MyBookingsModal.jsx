@@ -62,27 +62,28 @@ export default function MyBookingsModal({ isOpen, onClose }) {
   if (!isAuthenticated || !user) {
     return (
       <AnimatePresence>
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            initial={{ opacity: 0, scale: 0.98, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-7 text-center space-y-4"
+            exit={{ opacity: 0, scale: 0.98, y: 12 }}
+            className="w-full max-w-md bg-white rounded-xl shadow-lg border border-slate-200 p-7 text-center space-y-4"
           >
             <div className="flex justify-end">
               <button
                 onClick={onClose}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors duration-150 cursor-pointer"
+                aria-label="Close"
               >
-                <X className="w-4 h-4 text-slate-600" />
+                <X className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
               </button>
             </div>
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-parkit-royal flex items-center justify-center mx-auto">
-              <Calendar className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center mx-auto">
+              <Calendar className="w-5 h-5" strokeWidth={1.75} />
             </div>
-            <h3 className="text-lg font-black text-parkit-dark">Sign In Required</h3>
-            <p className="text-xs text-slate-500">
-              Please sign in to view your parking reservations, entry PIN vouchers, and receipts.
+            <h3 className="text-lg font-semibold text-slate-900">Sign In Required</h3>
+            <p className="text-xs text-slate-600">
+              Sign in to view your reservations, gate verification PINs, and receipts.
             </p>
             <button
               onClick={() => {
@@ -90,9 +91,9 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                 setAuthInitialMode("login");
                 setShowAuthModal(true);
               }}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-sm font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+              className="w-full py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium transition-colors duration-150 cursor-pointer"
             >
-              Sign In to View Bookings
+              Sign In
             </button>
           </motion.div>
         </div>
@@ -102,54 +103,52 @@ export default function MyBookingsModal({ isOpen, onClose }) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.98, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[90vh] flex flex-col"
+          exit={{ opacity: 0, scale: 0.98, y: 12 }}
+          className="relative w-full max-w-2xl bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden my-auto max-h-[90vh] flex flex-col"
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-parkit-royal to-parkit-sky px-6 py-4 text-white flex items-center justify-between">
+          <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <Calendar className="w-5 h-5 text-cyan-200" />
+              <Calendar className="w-5 h-5 text-blue-700" strokeWidth={1.75} />
               <div>
-                <h3 className="font-extrabold text-base tracking-tight">My Reserved Parking Spaces</h3>
-                <p className="text-[11px] text-cyan-100">
-                  {user ? `Showing verified reservations for ${user.email}` : "Manage your active reservations, PIN vouchers and receipts"}
+                <h3 className="font-semibold text-base text-slate-900 tracking-tight">My Bookings</h3>
+                <p className="text-xs text-slate-500">
+                  {user ? `Reservations for ${user.email}` : "Manage reservations, gate PINs, and receipts"}
                 </p>
               </div>
             </div>
 
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors duration-150 cursor-pointer"
+              aria-label="Close bookings"
             >
-              <X className="w-4 h-4 text-white" />
+              <X className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
             </button>
           </div>
 
           {/* Filter Tabs */}
-          <div className="px-6 pt-4 pb-2 border-b border-slate-100 flex items-center gap-2 overflow-x-auto">
+          <div className="px-6 py-3 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto bg-slate-50">
             {[
-              { id: "all", label: "All Bookings", count: userBookings.length },
-              { id: "confirmed", label: "Upcoming / Active", count: userBookings.filter((b) => b.status === "confirmed").length },
+              { id: "all", label: "All", count: userBookings.length },
+              { id: "confirmed", label: "Active", count: userBookings.filter((b) => b.status === "confirmed").length },
               { id: "completed", label: "Completed", count: userBookings.filter((b) => b.status === "completed").length },
               { id: "cancelled", label: "Cancelled", count: userBookings.filter((b) => b.status === "cancelled").length }
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${activeTab === tab.id
-                    ? "bg-parkit-royal text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${activeTab === tab.id
+                    ? "bg-slate-900 text-white"
+                    : "bg-white border border-slate-200 text-slate-600 hover:text-slate-900"
                   }`}
               >
                 <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === tab.id ? "bg-white/20 text-white" : "bg-white text-slate-700"
-                    }`}
-                >
+                <span className="text-xs opacity-75 tabular-nums">
                   {tab.count}
                 </span>
               </button>
@@ -157,18 +156,18 @@ export default function MyBookingsModal({ isOpen, onClose }) {
           </div>
 
           {/* Bookings List */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50">
+          <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#F8FAFC]">
             {cancelError && (
-              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} />
                 <span>{cancelError}</span>
               </div>
             )}
             {filteredBookings.length === 0 ? (
-              <div className="py-12 text-center text-slate-400 space-y-2">
-                <Calendar className="w-10 h-10 mx-auto opacity-40 text-slate-400" />
-                <p className="text-sm font-bold">No bookings found in this view</p>
-                <p className="text-xs">Explore nearby parking spots on the map to reserve a space.</p>
+              <div className="py-12 text-center text-slate-500 space-y-2">
+                <Calendar className="w-8 h-8 mx-auto text-slate-300" strokeWidth={1.75} />
+                <p className="text-sm font-semibold text-slate-900">No bookings in this view</p>
+                <p className="text-xs text-slate-500">Explore nearby spots on the map to reserve a parking space.</p>
               </div>
             ) : (
               filteredBookings.map((b) => {
@@ -177,57 +176,56 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                 return (
                   <div
                     key={b.id}
-                    className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition space-y-3"
+                    className="bg-white rounded-xl p-5 border border-slate-200 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-black text-parkit-royal bg-blue-50 px-2 py-0.5 rounded">
+                          <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
                             {b.id}
                           </span>
                           {b.status === "confirmed" && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                              Active Booking
+                            <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Active
                             </span>
                           )}
                           {b.status === "completed" && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-600">
+                            <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
                               Completed
                             </span>
                           )}
                           {b.status === "cancelled" && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-100 text-rose-700">
+                            <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
                               Cancelled
                             </span>
                           )}
                         </div>
-                        <h4 className="text-base font-extrabold text-parkit-dark mt-1">
+                        <h4 className="text-base font-semibold text-slate-900 mt-1.5">
                           {b.listingTitle}
                         </h4>
                         <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                          <MapPin className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
                           <span>{b.address}</span>
                         </p>
                       </div>
 
                       <div className="text-right">
-                        <span className="text-lg font-black text-parkit-royal">
+                        <span className="text-lg font-semibold text-slate-900 tabular-nums">
                           ₹{formatInr(b.totalAmount)}
                         </span>
-                        <p className="text-[10px] font-bold mt-0.5">
+                        <p className="text-xs font-medium mt-0.5">
                           {b.paymentStatus === "paid" ? (
-                            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                              PAID • {(b.paymentMethod || "ONLINE").toUpperCase()}
+                            <span className="text-emerald-700">
+                              Paid · {(b.paymentMethod || "Online").toUpperCase()}
                             </span>
                           ) : (
-                            <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                              PAY ON ARRIVAL
+                            <span className="text-amber-700">
+                              Pay at Gate
                             </span>
                           )}
                         </p>
                         {b.transactionId && (
-                          <p className="text-[9px] font-mono text-slate-400 mt-1">
+                          <p className="text-[11px] font-mono text-slate-400 mt-0.5">
                             {b.transactionId}
                           </p>
                         )}
@@ -235,31 +233,31 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                     </div>
 
                     {/* Booking Details Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-200 text-xs text-slate-600">
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Date</span>
-                        <strong className="text-slate-800">{b.date}</strong>
+                        <span className="text-xs text-slate-500 block">Date</span>
+                        <strong className="text-slate-900 font-medium">{b.date}</strong>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Time Window</span>
-                        <strong className="text-slate-800">
-                          {b.startTime} - {b.endTime}
+                        <span className="text-xs text-slate-500 block">Time Window</span>
+                        <strong className="text-slate-900 font-medium tabular-nums">
+                          {b.startTime} – {b.endTime}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Vehicle Plate</span>
-                        <strong className="text-slate-800">{b.vehicleNumber}</strong>
+                        <span className="text-xs text-slate-500 block">Vehicle Plate</span>
+                        <strong className="text-slate-900 font-medium">{b.vehicleNumber}</strong>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Gate PIN Code</span>
-                        <strong className="text-parkit-royal font-mono font-black">{b.pinCode}</strong>
+                        <span className="text-xs text-slate-500 block">Gate PIN</span>
+                        <strong className="text-blue-700 font-mono font-semibold">{b.pinCode}</strong>
                       </div>
                     </div>
 
                     {/* Action Bar */}
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                      <div className="text-[11px] text-slate-500 font-medium">
-                        Host: <strong>{b.ownerName || targetListing?.owner?.name || "Verified Host"}</strong>
+                    <div className="flex items-center justify-between pt-3 border-t border-slate-200 text-xs">
+                      <div className="text-xs text-slate-500">
+                        Host: <strong className="text-slate-800 font-medium">{b.ownerName || targetListing?.owner?.name || "Verified Host"}</strong>
                         {(b.ownerPhone || targetListing?.owner?.maskedPhone)
                           ? ` (${b.ownerPhone || targetListing?.owner?.maskedPhone})`
                           : ""}
@@ -272,17 +270,17 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                               onClose();
                               setChatListing(targetListing);
                             }}
-                            className="px-3 py-1.5 bg-blue-50 text-parkit-royal font-bold rounded-lg hover:bg-blue-100 transition flex items-center gap-1"
+                            className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition-colors duration-150 flex items-center gap-1 cursor-pointer"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Contact Host</span>
+                            <MessageSquare className="w-3.5 h-3.5 text-blue-700" strokeWidth={1.75} />
+                            <span>Message Host</span>
                           </button>
                         )}
 
                         {b.status === "confirmed" && (
                           <button
                             onClick={() => setCancellingBookingId(b.id)}
-                            className="px-3 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold rounded-lg transition"
+                            className="px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 font-medium rounded-lg transition-colors duration-150 cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -290,28 +288,28 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                       </div>
                     </div>
 
-                    {/* Cancel confirmation inline modal */}
+                    {/* Cancel confirmation inline panel */}
                     {cancellingBookingId === b.id && (
-                      <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2 text-xs text-rose-800">
-                        <p className="font-bold flex items-center gap-1">
-                          <AlertTriangle className="w-4 h-4 text-rose-600" />
-                          Are you sure you want to cancel this booking?
+                      <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg space-y-2 text-xs text-rose-900">
+                        <p className="font-medium flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-rose-600" strokeWidth={1.75} />
+                          Cancel this reservation?
                         </p>
-                        <p className="text-[11px] text-slate-600">
-                          100% refund of ₹{b.totalAmount} will be returned and your reserved slot will be released.
+                        <p className="text-xs text-slate-600">
+                          ₹{b.totalAmount} will be refunded and the slot will be released.
                         </p>
                         <div className="flex justify-end gap-2 pt-1">
                           <button
                             onClick={() => setCancellingBookingId(null)}
-                            className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-slate-600 font-bold"
+                            className="px-3 py-1.5 bg-white border border-slate-300 rounded-md text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
                           >
                             Keep Booking
                           </button>
                           <button
                             onClick={() => handleConfirmCancel(b.id)}
-                            className="px-2.5 py-1 bg-rose-600 text-white rounded-md font-bold hover:bg-rose-700"
+                            className="px-3 py-1.5 bg-rose-600 text-white rounded-md font-medium hover:bg-rose-700 cursor-pointer"
                           >
-                            Yes, Cancel Now
+                            Confirm Cancel
                           </button>
                         </div>
                       </div>

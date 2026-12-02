@@ -2,24 +2,19 @@ import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
-  Bot,
+  MessageSquare,
   Send,
-  Sparkles,
-  MapPin,
-  Car,
-  Clock,
-  ArrowRight,
-  ShieldCheck
+  Loader2,
+  ArrowRight
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { sanitizeText } from "../utils/security";
 
 const SUGGESTED_AI_PROMPTS = [
-  "Find parking near Vashi station for 3 hours",
-  "Show affordable parking near Mumbai offices",
   "Find covered parking with EV charging",
-  "Show private parking in Bandra",
-  "Find parking available after 6 PM"
+  "Show affordable parking near offices",
+  "Find private driveway parking",
+  "Find mall parking under ₹50"
 ];
 
 export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter }) {
@@ -39,18 +34,16 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
     setTimeout(() => {
       let matched = listings.filter((l) => {
         let score = 0;
-        if (text.includes("vashi") && (l.address.toLowerCase().includes("vashi") || l.title.toLowerCase().includes("vashi"))) score += 3;
-        if (text.includes("bkc") && (l.address.toLowerCase().includes("bkc") || l.title.toLowerCase().includes("bkc"))) score += 3;
-        if (text.includes("bandra") && (l.address.toLowerCase().includes("bandra") || l.title.toLowerCase().includes("bandra"))) score += 3;
-        if (text.includes("powai") && (l.address.toLowerCase().includes("powai") || l.title.toLowerCase().includes("powai"))) score += 3;
-        if (text.includes("thane") && (l.address.toLowerCase().includes("thane") || l.title.toLowerCase().includes("thane"))) score += 3;
         if (text.includes("office") && l.category === "office") score += 2;
         if (text.includes("private") && l.category === "private") score += 2;
         if (text.includes("mall") && l.category === "mall") score += 2;
         if (text.includes("covered") && l.isCovered) score += 2;
         if (text.includes("ev") && l.hasEVCharging) score += 2;
-        if (text.includes("affordable") || text.includes("cheap")) {
+        if (text.includes("affordable") || text.includes("cheap") || text.includes("50")) {
           if (l.hourlyPrice <= 50) score += 2;
+        }
+        if (l.title?.toLowerCase().includes(text) || l.address?.toLowerCase().includes(text)) {
+          score += 3;
         }
         return score > 0;
       });
@@ -61,11 +54,11 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
 
       setAiResponse({
         query: searchPrompt,
-        summary: `I found ${matched.length} verified parking spaces matching your criteria in the Mumbai metropolitan area.`,
+        summary: `Found ${matched.length} verified parking ${matched.length === 1 ? "space" : "spaces"} matching your criteria.`,
         spots: matched
       });
       setIsThinking(false);
-    }, 600);
+    }, 450);
   };
 
   const handleSubmit = (e) => {
@@ -76,42 +69,40 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm">
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.98, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]"
+          exit={{ opacity: 0, scale: 0.98, y: 12 }}
+          className="relative w-full max-w-lg bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]"
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-indigo-900 via-parkit-royal to-parkit-sky px-6 py-4 text-white flex items-center justify-between">
+          <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20">
-                <Bot className="w-5 h-5 text-parkit-sky" />
+              <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center">
+                <MessageSquare className="w-4 h-4 text-slate-700" strokeWidth={1.75} />
               </div>
               <div>
-                <h3 className="font-extrabold text-sm tracking-tight flex items-center gap-1.5">
-                  <span>PARKIT Smart Parking Assistant</span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[9px] font-bold uppercase text-emerald-300">
-                    Smart Search
-                  </span>
+                <h3 className="font-semibold text-sm text-slate-900 tracking-tight">
+                  PARKIT Assistant
                 </h3>
-                <p className="text-[11px] text-cyan-200">
-                  Search across verified database listings by location, price and amenities
+                <p className="text-xs text-slate-500">
+                  Filter verified parking by price, location, and amenities
                 </p>
               </div>
             </div>
 
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors duration-150 cursor-pointer"
+              aria-label="Close assistant"
             >
-              <X className="w-4 h-4 text-white" />
+              <X className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
             </button>
           </div>
 
           {/* Quick Prompt Chips */}
-          <div className="p-3 bg-slate-50 border-b border-slate-200 overflow-x-auto whitespace-nowrap scrollbar-none flex gap-1.5">
+          <div className="p-3 bg-slate-50 border-b border-slate-200 overflow-x-auto whitespace-nowrap flex gap-1.5">
             {SUGGESTED_AI_PROMPTS.map((p, idx) => (
               <button
                 key={idx}
@@ -119,9 +110,9 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
                   setQuery(p);
                   handleRunQuery(p);
                 }}
-                className="px-3 py-1 bg-white hover:bg-blue-50 border border-slate-200 text-slate-700 hover:text-parkit-royal text-xs font-semibold rounded-full shadow-sm transition flex-shrink-0"
+                className="px-3 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-medium rounded-md transition-colors duration-150 flex-shrink-0 cursor-pointer"
               >
-                ✨ {p}
+                {p}
               </button>
             ))}
           </div>
@@ -130,45 +121,45 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {isThinking && (
               <div className="py-8 text-center space-y-2">
-                <div className="w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
-                <p className="text-xs font-bold text-slate-600">PARKIT AI is scanning verified Mumbai spaces...</p>
+                <Loader2 className="w-6 h-6 text-blue-700 animate-spin mx-auto" strokeWidth={1.75} />
+                <p className="text-xs font-medium text-slate-600">Searching verified parking spaces...</p>
               </div>
             )}
 
             {!isThinking && !aiResponse && (
-              <div className="py-8 text-center text-slate-400 space-y-2">
-                <Sparkles className="w-8 h-8 mx-auto text-indigo-400" />
-                <p className="text-sm font-bold text-slate-700">How can I help you park today?</p>
-                <p className="text-xs max-w-xs mx-auto">
-                  Type any request or click one of the suggested prompts above to find matching slots.
+              <div className="py-8 text-center text-slate-500 space-y-2">
+                <MessageSquare className="w-7 h-7 mx-auto text-slate-300" strokeWidth={1.75} />
+                <p className="text-sm font-semibold text-slate-900">What kind of parking do you need?</p>
+                <p className="text-xs max-w-xs mx-auto text-slate-500">
+                  Enter your requirements below or pick a quick search above.
                 </p>
               </div>
             )}
 
             {!isThinking && aiResponse && (
               <div className="space-y-3">
-                <div className="p-3.5 bg-indigo-50 border border-indigo-100 rounded-2xl text-xs text-indigo-950 font-medium">
-                  🤖 {aiResponse.summary}
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 font-medium">
+                  {aiResponse.summary}
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white overflow-hidden">
                   {aiResponse.spots.map((spot) => (
                     <div
                       key={spot.id}
-                      className="p-3 bg-white border border-slate-200 rounded-2xl shadow-sm hover:border-parkit-sky transition flex items-center justify-between gap-3"
+                      className="p-3 hover:bg-slate-50 transition-colors duration-150 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
                           src={spot.image}
                           alt=""
-                          className="w-12 h-12 rounded-xl object-cover flex-shrink-0"
+                          className="w-11 h-11 rounded-lg object-cover flex-shrink-0 border border-slate-200"
                         />
                         <div className="min-w-0">
-                          <h4 className="text-xs font-bold text-parkit-dark truncate">
+                          <h4 className="text-xs font-semibold text-slate-900 truncate">
                             {spot.title}
                           </h4>
-                          <p className="text-[11px] text-slate-400 truncate">{spot.address}</p>
-                          <span className="text-xs font-black text-parkit-royal">₹{spot.hourlyPrice}/hr</span>
+                          <p className="text-xs text-slate-500 truncate">{spot.address}</p>
+                          <span className="text-xs font-semibold text-slate-900 tabular-nums">₹{spot.hourlyPrice}/hr</span>
                         </div>
                       </div>
 
@@ -178,10 +169,10 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
                           changeMode("rent_it");
                           onClose();
                         }}
-                        className="py-1.5 px-3 rounded-xl bg-parkit-royal text-white text-[11px] font-bold hover:bg-blue-700 transition flex items-center gap-1 flex-shrink-0 shadow-sm"
+                        className="py-1.5 px-3 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors duration-150 flex items-center gap-1 flex-shrink-0 cursor-pointer"
                       >
                         <span>View</span>
-                        <ArrowRight className="w-3 h-3" />
+                        <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
                       </button>
                     </div>
                   ))}
@@ -198,15 +189,15 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
                 maxLength={160}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask e.g. 'Find parking near BKC under ₹80'..."
-                className="flex-1 py-2.5 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+                placeholder="Ask e.g. 'Covered parking with EV charging under ₹50'..."
+                className="flex-1 py-2 px-3 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
               />
               <button
                 type="submit"
-                className="py-2.5 px-4 bg-gradient-to-r from-indigo-600 to-parkit-royal hover:opacity-95 text-white rounded-xl shadow-md transition font-bold text-xs flex items-center gap-1.5"
+                className="py-2 px-4 bg-blue-700 hover:bg-blue-800 text-white rounded-lg transition-colors duration-150 font-medium text-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Ask</span>
+                <Send className="w-4 h-4" strokeWidth={1.75} />
+                <span>Search</span>
               </button>
             </form>
           </div>

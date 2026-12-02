@@ -6,22 +6,12 @@ import {
   IndianRupee,
   Clock,
   CheckCircle,
-  XCircle,
-  ToggleLeft,
-  ToggleRight,
   Trash2,
-  Edit3,
-  ShieldCheck,
   MessageSquare,
   BarChart3,
-  Settings,
-  User,
   AlertCircle,
-  Sparkles,
-  ArrowUpRight,
   TrendingUp,
-  Lock,
-  Layers
+  Lock
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { isSupabaseConfigured } from "../lib/supabase";
@@ -75,14 +65,14 @@ export default function GiveToRentDashboard() {
 
   if (!isAuthenticated || !user) {
     return (
-      <div className="min-h-screen bg-[#F7FAFC] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-slate-200 shadow-premium text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
-            <Lock className="w-7 h-7" />
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-xl p-8 border border-slate-200 text-center space-y-4">
+          <div className="w-11 h-11 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" strokeWidth={1.75} />
           </div>
-          <h2 className="text-xl font-black text-parkit-dark">Host Authentication Required</h2>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            Please sign in with an active verified account to view or manage your parking spaces, availability, and host earnings.
+          <h2 className="text-lg font-semibold text-slate-900">Sign In Required</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Sign in with your account to view or manage parking spaces, availability, and host earnings.
           </p>
           <button
             onClick={() => {
@@ -90,7 +80,7 @@ export default function GiveToRentDashboard() {
               setAuthRedirectMode("give_to_rent");
               setShowAuthModal(true);
             }}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white text-sm font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+            className="w-full py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors duration-150 cursor-pointer"
           >
             Sign In to Host Dashboard
           </button>
@@ -158,65 +148,61 @@ export default function GiveToRentDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] pb-16">
+    <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {actionError && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} />
             <span>{actionError}</span>
           </div>
         </div>
       )}
-      {/* Top Banner */}
-      <section className="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-800 text-white py-8 px-4 sm:px-6 lg:px-8 shadow-sm">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-6">
+      {/* Top Header */}
+      <section className="bg-white border-b border-slate-200 py-6 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-emerald-200 text-xs font-bold uppercase tracking-wider mb-2 border border-white/15">
-              <Building2 className="w-3.5 h-3.5 text-parkit-green" />
-              <span>Owner Workspace • GIVE TO RENT</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              Host Management & Earning Portal
+            <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
+              Host Dashboard
             </h1>
-            <p className="text-xs sm:text-sm text-emerald-100 mt-1 max-w-xl">
-              Turn idle residential, commercial and private parking bays into predictable monthly revenue across Mumbai.
+            <p className="text-sm text-slate-600 mt-0.5 max-w-xl">
+              List idle residential or commercial bays and track bookings across India.
             </p>
           </div>
 
           <button
             onClick={() => setShowAddListing(true)}
-            className="self-start md:self-auto px-5 py-3 bg-white text-emerald-800 hover:bg-emerald-50 rounded-2xl font-extrabold text-sm shadow-xl flex items-center gap-2 transition hover:scale-105 active:scale-95"
+            className="self-start md:self-auto px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-medium text-sm flex items-center gap-2 transition-colors duration-150 cursor-pointer"
           >
-            <PlusCircle className="w-4 h-4 text-emerald-600" />
-            <span>+ List New Parking Space</span>
+            <PlusCircle className="w-4 h-4" strokeWidth={1.75} />
+            <span>List New Space</span>
           </button>
         </div>
       </section>
 
       {/* Workspace Navigation Bar */}
-      <div className="bg-white border-b border-slate-200/90 sticky top-20 z-30 shadow-sm">
+      <div className="bg-white border-b border-slate-200 sticky top-16 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-1 overflow-x-auto py-2.5">
+          <div className="flex items-center gap-1 overflow-x-auto py-2">
             {[
               { id: "overview", label: "Overview", icon: BarChart3 },
               { id: "spaces", label: `My Spaces (${myListings.length})`, icon: Building2 },
-              { id: "availability", label: "Availability Manager", icon: Calendar },
+              { id: "availability", label: "Availability", icon: Calendar },
               { id: "bookings", label: `Reservations (${myBookings.length})`, icon: Clock },
-              { id: "earnings", label: "Revenue & Payouts", icon: IndianRupee },
-              { id: "messages", label: "Messages & Inquiries", icon: MessageSquare }
+              { id: "earnings", label: "Earnings", icon: IndianRupee },
+              { id: "messages", label: "Messages", icon: MessageSquare }
             ].map((tab) => {
               const Icon = tab.icon;
               return (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                  className={`px-3.5 py-2 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     activeTab === tab.id
-                      ? "bg-emerald-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-emerald-800 hover:bg-slate-100"
+                      ? "bg-emerald-700 text-white"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-4 h-4" strokeWidth={1.75} />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -232,92 +218,91 @@ export default function GiveToRentDashboard() {
           <div className="space-y-6">
             {/* Stat Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                  Total Host Earnings
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs font-medium text-slate-500 block mb-1">
+                  Net Host Earnings
                 </span>
-                <div className="text-3xl font-black text-emerald-700 flex items-center gap-1">
-                  <span>₹{totalHostEarnings}</span>
-                  <span className="text-xs font-semibold text-slate-400">INR</span>
+                <div className="text-2xl font-semibold text-emerald-700 tabular-nums">
+                  ₹{totalHostEarnings}
                 </div>
-                <div className="flex items-center gap-1 mt-2 text-xs font-bold text-emerald-600">
-                  <TrendingUp className="w-3.5 h-3.5" />
-                  <span>Real-time Host Payouts</span>
+                <div className="flex items-center gap-1 mt-1.5 text-xs text-slate-500">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-700" strokeWidth={1.75} />
+                  <span>Direct payout balance</span>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs font-medium text-slate-500 block mb-1">
                   Confirmed Bookings
                 </span>
-                <div className="text-3xl font-black text-parkit-royal">
+                <div className="text-2xl font-semibold text-slate-900 tabular-nums">
                   {totalBookingsCount}
                 </div>
-                <p className="text-xs text-slate-500 mt-2">Zero booking double-allocation</p>
+                <p className="text-xs text-slate-500 mt-1.5">Active &amp; completed reservations</p>
               </div>
 
-              <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                  Active Listings Online
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs font-medium text-slate-500 block mb-1">
+                  Active Listings
                 </span>
-                <div className="text-3xl font-black text-slate-800">
+                <div className="text-2xl font-semibold text-slate-900 tabular-nums">
                   {activeSpacesCount} / {myListings.length}
                 </div>
-                <p className="text-xs text-slate-500 mt-2">Ready for instant guest check-in</p>
+                <p className="text-xs text-slate-500 mt-1.5">Visible to drivers</p>
               </div>
 
-              <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                  Platform Commission
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs font-medium text-slate-500 block mb-1">
+                  Platform Fee
                 </span>
-                <div className="text-3xl font-black text-slate-700">12%</div>
-                <p className="text-xs text-slate-500 mt-2">Net 88% direct payout to host</p>
+                <div className="text-2xl font-semibold text-slate-900 tabular-nums">12%</div>
+                <p className="text-xs text-slate-500 mt-1.5">88% goes directly to host</p>
               </div>
             </div>
 
-            {/* Quick Actions & Recent Bookings Preview */}
+            {/* Recent Bookings & Host Guide */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-8 bg-white p-6 rounded-3xl border border-slate-200 shadow-premium">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-base font-black text-parkit-dark">
-                    Recent Guest Check-ins & Bookings
+              <div className="lg:col-span-8 bg-white p-6 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+                  <h3 className="text-base font-semibold text-slate-900">
+                    Recent Bookings
                   </h3>
                   <button
                     onClick={() => setActiveTab("bookings")}
-                    className="text-xs font-bold text-emerald-700 hover:underline"
+                    className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer"
                   >
-                    View All ({myBookings.length})
+                    View all ({myBookings.length})
                   </button>
                 </div>
 
                 {myBookings.length === 0 ? (
-                  <div className="py-8 text-center text-slate-400">
-                    <Clock className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
-                    <p className="text-xs font-bold text-slate-600">No Reservations Yet</p>
-                    <p className="text-[11px] text-slate-400">Guest bookings for your parking spaces will appear here in real-time.</p>
+                  <div className="py-8 text-center text-slate-500">
+                    <Clock className="w-7 h-7 mx-auto mb-2 text-slate-300" strokeWidth={1.75} />
+                    <p className="text-sm font-medium text-slate-900">No reservations yet</p>
+                    <p className="text-xs text-slate-500 mt-1">Driver bookings for your spaces will appear here.</p>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="divide-y divide-slate-200">
                     {myBookings.slice(0, 4).map((b) => (
                       <div
                         key={b.id}
-                        className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-3 text-xs"
+                        className="py-3.5 flex items-center justify-between gap-3 text-xs"
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <strong className="text-parkit-dark">{b.listingTitle}</strong>
-                            <span className="font-mono text-[10px] text-slate-400">({b.id})</span>
+                            <strong className="text-slate-900 font-medium">{b.listingTitle}</strong>
+                            <span className="font-mono text-[11px] text-slate-400">({b.id})</span>
                           </div>
-                          <p className="text-slate-500 mt-0.5">
-                            {b.date} • {b.startTime} - {b.endTime} • {b.vehicleNumber}
+                          <p className="text-slate-500 mt-0.5 tabular-nums">
+                            {b.date} · {b.startTime} – {b.endTime} · {b.vehicleNumber}
                           </p>
                         </div>
 
                         <div className="text-right">
-                          <span className="font-black text-emerald-700 text-sm">
+                          <span className="font-semibold text-emerald-700 text-sm tabular-nums">
                             +₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
                           </span>
-                          <p className="text-[10px] text-slate-400">Payout</p>
+                          <p className="text-[11px] text-slate-500">Payout</p>
                         </div>
                       </div>
                     ))}
@@ -325,34 +310,31 @@ export default function GiveToRentDashboard() {
                 )}
               </div>
 
-              {/* Host Quick Guide */}
-              <div className="lg:col-span-4 bg-gradient-to-br from-emerald-50 to-teal-50 p-6 rounded-3xl border border-emerald-200 shadow-premium space-y-4">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-black text-emerald-950">
-                  PARKIT Host Best Practices
+              {/* Host Checklist */}
+              <div className="lg:col-span-4 bg-white p-6 rounded-xl border border-slate-200 space-y-4">
+                <h3 className="text-base font-semibold text-slate-900">
+                  Hosting Guidelines
                 </h3>
-                <ul className="space-y-2 text-xs text-emerald-900 leading-relaxed font-medium">
-                  <li className="flex items-start gap-1.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>Always keep the 4-digit gate PIN updated with your society guards.</span>
+                <ul className="space-y-3 text-xs text-slate-600 leading-relaxed">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span>Share gate entry instructions and keep your 4-digit access PIN up to date.</span>
                   </li>
-                  <li className="flex items-start gap-1.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>Block slots in advance when you or family members require the spot.</span>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span>Block dates in advance when the bay is needed for personal use.</span>
                   </li>
-                  <li className="flex items-start gap-1.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>Quick responses to pre-booking chats lead to 3x higher booking frequency.</span>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span>Respond quickly to renter messages to increase repeat bookings.</span>
                   </li>
                 </ul>
 
                 <button
                   onClick={() => setShowAddListing(true)}
-                  className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-md transition"
+                  className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs rounded-lg transition-colors duration-150 cursor-pointer"
                 >
-                  + Add Another Bay
+                  + Add Parking Space
                 </button>
               </div>
             </div>
@@ -363,31 +345,31 @@ export default function GiveToRentDashboard() {
         {activeTab === "spaces" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black text-parkit-dark">
-                Your Registered Parking Locations ({myListings.length})
+              <h2 className="text-lg font-semibold text-slate-900">
+                Your Parking Spaces ({myListings.length})
               </h2>
               <button
                 onClick={() => setShowAddListing(true)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5"
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs rounded-lg transition-colors duration-150 flex items-center gap-1.5 cursor-pointer"
               >
-                <PlusCircle className="w-3.5 h-3.5" />
+                <PlusCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Add Space</span>
               </button>
             </div>
 
             {myListings.length === 0 ? (
-              <div className="p-12 text-center bg-white rounded-3xl border border-slate-200">
-                <Building2 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-800">No Parking Spaces Listed Yet</h3>
+              <div className="p-12 text-center bg-white rounded-xl border border-slate-200">
+                <Building2 className="w-10 h-10 text-slate-300 mx-auto mb-3" strokeWidth={1.5} />
+                <h3 className="text-base font-semibold text-slate-900">No parking spaces listed yet</h3>
                 <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                  Turn your driveway, residential slot, or commercial basement into revenue. List your space to start receiving verified driver bookings.
+                  List a driveway, society slot, or commercial bay to accept driver reservations.
                 </p>
                 <button
                   onClick={() => setShowAddListing(true)}
-                  className="mt-5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md transition inline-flex items-center gap-2"
+                  className="mt-5 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs rounded-lg transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <PlusCircle className="w-4 h-4" />
-                  <span>List Your First Space Now</span>
+                  <PlusCircle className="w-4 h-4" strokeWidth={1.75} />
+                  <span>List Your First Space</span>
                 </button>
               </div>
             ) : (
@@ -395,62 +377,62 @@ export default function GiveToRentDashboard() {
                 {myListings.map((item) => (
                 <div
                   key={item.id}
-                  className="bg-white rounded-3xl p-5 border border-slate-200 shadow-premium flex flex-col justify-between"
+                  className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between"
                 >
                   <div>
-                    <div className="relative w-full h-36 rounded-2xl overflow-hidden mb-3 bg-slate-100">
+                    <div className="relative w-full h-36 rounded-lg overflow-hidden mb-3 bg-slate-100 border border-slate-200">
                       <img src={item.image} alt="" className="w-full h-full object-cover" />
                       <div className="absolute top-2.5 left-2.5">
-                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase bg-white/90 text-slate-800 backdrop-blur-md">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-slate-800 border border-slate-200">
                           {item.category}
                         </span>
                       </div>
                       <div className="absolute top-2.5 right-2.5">
                         <button
                           onClick={() => handleToggleListing(item.id, item.isAvailable)}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase backdrop-blur-md transition ${
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors duration-150 cursor-pointer ${
                             item.isAvailable
-                              ? "bg-emerald-600 text-white"
-                              : "bg-slate-700 text-slate-200"
+                              ? "bg-emerald-700 text-white"
+                              : "bg-slate-800 text-slate-200"
                           }`}
                         >
-                          {item.isAvailable ? "● Live / Active" : "○ Disabled"}
+                          {item.isAvailable ? "Active" : "Paused"}
                         </button>
                       </div>
                     </div>
 
-                    <h3 className="text-base font-extrabold text-parkit-dark line-clamp-1">
+                    <h3 className="text-base font-semibold text-slate-900 line-clamp-1">
                       {item.title}
                     </h3>
                     <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">{item.address}</p>
 
-                    <div className="mt-3 grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl text-center text-xs">
+                    <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-center text-xs">
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Hourly</span>
-                        <strong className="text-parkit-dark">₹{item.hourlyPrice}</strong>
+                        <span className="text-[11px] text-slate-500 block">Hourly</span>
+                        <strong className="text-slate-900 font-semibold tabular-nums">₹{item.hourlyPrice}</strong>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Daily</span>
-                        <strong className="text-parkit-dark">₹{item.dailyPrice || "-"}</strong>
+                        <span className="text-[11px] text-slate-500 block">Daily</span>
+                        <strong className="text-slate-900 font-semibold tabular-nums">₹{item.dailyPrice || "–"}</strong>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block font-semibold">Monthly</span>
-                        <strong className="text-parkit-dark">₹{item.monthlyPrice || "-"}</strong>
+                        <span className="text-[11px] text-slate-500 block">Monthly</span>
+                        <strong className="text-slate-900 font-semibold tabular-nums">₹{item.monthlyPrice || "–"}</strong>
                       </div>
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 mt-4 flex items-center justify-between">
-                    <span className="text-xs text-slate-500 font-medium">
-                      Operating: {item.schedule?.openTime} - {item.schedule?.closeTime}
+                  <div className="pt-3 border-t border-slate-200 mt-3 flex items-center justify-between">
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      Hours: {item.schedule?.openTime} – {item.schedule?.closeTime}
                     </span>
 
                     <button
                       onClick={() => handleDeleteListing(item.id)}
-                      className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                      className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors duration-150 cursor-pointer"
                       title="Delete Space"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                     </button>
                   </div>
                 </div>
@@ -463,32 +445,32 @@ export default function GiveToRentDashboard() {
         {/* TAB 3: AVAILABILITY MANAGER */}
         {activeTab === "availability" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 bg-white p-6 rounded-3xl border border-slate-200 shadow-premium space-y-5">
+            <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-slate-200 space-y-5">
               <div>
-                <h3 className="text-lg font-black text-parkit-dark">
-                  Block Dates & Custom Time Slots
+                <h3 className="text-base font-semibold text-slate-900">
+                  Block Dates &amp; Time Windows
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Temporarily disable reservation for private usage or maintenance.
+                  Temporarily mark a bay unavailable for maintenance or personal use.
                 </p>
               </div>
 
               {availabilityMessage && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-800 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-700" strokeWidth={1.75} />
                   <span>{availabilityMessage}</span>
                 </div>
               )}
 
               <form onSubmit={handleBlockSlot} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Select Target Space
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Select Space
                   </label>
                   <select
                     value={blockedListingId}
                     onChange={(e) => setBlockedListingId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700"
                   >
                     {myListings.map((l) => (
                       <option key={l.id} value={l.id}>
@@ -499,8 +481,8 @@ export default function GiveToRentDashboard() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Select Date to Block
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Date
                   </label>
                   <input
                     type="date"
@@ -508,68 +490,68 @@ export default function GiveToRentDashboard() {
                     value={blockedDate}
                     min={new Date().toISOString().split("T")[0]}
                     onChange={(e) => setBlockedDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Start Hour
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Start Time
                     </label>
                     <input
                       type="time"
                       value={blockedTimeStart}
                       onChange={(e) => setBlockedTimeStart(e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      End Hour
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      End Time
                     </label>
                     <input
                       type="time"
                       value={blockedTimeEnd}
                       onChange={(e) => setBlockedTimeEnd(e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
                     />
                   </div>
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-3 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-1.5"
+                  className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs rounded-lg transition-colors duration-150 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Lock className="w-3.5 h-3.5" />
+                  <Lock className="w-4 h-4" strokeWidth={1.75} />
                   <span>Block Time Window</span>
                 </button>
               </form>
             </div>
 
             {/* Currently Blocked Windows */}
-            <div className="lg:col-span-6 bg-white p-6 rounded-3xl border border-slate-200 shadow-premium space-y-4">
-              <h3 className="text-base font-black text-parkit-dark">
-                Active Calendar Restrictions
+            <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-slate-200 space-y-4">
+              <h3 className="text-base font-semibold text-slate-900">
+                Blocked Dates &amp; Slots
               </h3>
-              <div className="space-y-3">
+              <div className="divide-y divide-slate-200">
                 {myListings.map((l) => {
                   const blocked = l.schedule?.blockedDates || [];
                   const slots = l.schedule?.blockedSlots || [];
                   if (blocked.length === 0 && slots.length === 0) return null;
 
                   return (
-                    <div key={l.id} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 text-xs">
-                      <strong className="text-parkit-dark block mb-1">{l.title}</strong>
+                    <div key={l.id} className="py-3 text-xs">
+                      <strong className="text-slate-900 font-medium block mb-1.5">{l.title}</strong>
                       <div className="flex flex-wrap gap-1.5">
                         {blocked.map((d, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">
-                            Date: {d}
+                          <span key={i} className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 font-medium border border-rose-200 tabular-nums">
+                            {d}
                           </span>
                         ))}
                         {slots.map((s, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200">
-                            Slot: {s}
+                          <span key={i} className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-medium border border-amber-200 tabular-nums">
+                            {s}
                           </span>
                         ))}
                       </div>
@@ -583,54 +565,54 @@ export default function GiveToRentDashboard() {
 
         {/* TAB 4: RESERVATIONS */}
         {activeTab === "bookings" && (
-          <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-premium space-y-4">
-            <h2 className="text-xl font-black text-parkit-dark">
-              Incoming Renter Bookings ({myBookings.length})
+          <div className="bg-white rounded-xl p-6 border border-slate-200 space-y-4">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Driver Reservations ({myBookings.length})
             </h2>
 
             {myBookings.length === 0 ? (
-              <div className="p-10 text-center bg-slate-50 rounded-2xl border border-slate-200/80">
-                <Clock className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-bold text-slate-700">No Reservations Yet</p>
+              <div className="py-10 text-center">
+                <Clock className="w-8 h-8 text-slate-300 mx-auto mb-2" strokeWidth={1.75} />
+                <p className="text-sm font-medium text-slate-900">No reservations yet</p>
                 <p className="text-xs text-slate-500 mt-1">
-                  When drivers book your parking bays, their verified details, vehicle plate numbers, and gate PINs will appear here.
+                  Confirmed bookings, vehicle plates, and gate PINs will appear here.
                 </p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-400 uppercase tracking-wider text-[10px]">
-                      <th className="pb-3 font-bold">Booking ID</th>
-                      <th className="pb-3 font-bold">Space Title</th>
-                      <th className="pb-3 font-bold">Date & Time</th>
-                      <th className="pb-3 font-bold">Vehicle Plate</th>
-                      <th className="pb-3 font-bold">Gate PIN</th>
-                      <th className="pb-3 font-bold">Payout (INR)</th>
-                      <th className="pb-3 font-bold">Status</th>
+                    <tr className="border-b border-slate-200 text-slate-500 text-xs">
+                      <th className="pb-3 font-medium">Booking ID</th>
+                      <th className="pb-3 font-medium">Space</th>
+                      <th className="pb-3 font-medium">Date &amp; Time</th>
+                      <th className="pb-3 font-medium">Vehicle</th>
+                      <th className="pb-3 font-medium">Gate PIN</th>
+                      <th className="pb-3 font-medium">Payout</th>
+                      <th className="pb-3 font-medium">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {myBookings.map((b) => (
-                      <tr key={b.id} className="hover:bg-slate-50 transition">
-                        <td className="py-3.5 font-mono font-bold text-parkit-royal">{b.id}</td>
-                        <td className="py-3.5 font-bold text-parkit-dark">{b.listingTitle}</td>
-                        <td className="py-3.5 text-slate-600">
-                          {b.date} • {b.startTime} - {b.endTime}
+                      <tr key={b.id} className="hover:bg-slate-50 transition-colors duration-150">
+                        <td className="py-3 font-mono font-medium text-blue-700">{b.id}</td>
+                        <td className="py-3 font-medium text-slate-900">{b.listingTitle}</td>
+                        <td className="py-3 text-slate-600 tabular-nums">
+                          {b.date} · {b.startTime} – {b.endTime}
                         </td>
-                        <td className="py-3.5 font-mono font-semibold text-slate-700">{b.vehicleNumber}</td>
-                        <td className="py-3.5 font-mono font-black text-emerald-700">{b.pinCode}</td>
-                        <td className="py-3.5 font-black text-emerald-700 text-sm">
+                        <td className="py-3 font-mono font-medium text-slate-700">{b.vehicleNumber}</td>
+                        <td className="py-3 font-mono font-semibold text-emerald-700">{b.pinCode}</td>
+                        <td className="py-3 font-semibold text-emerald-700 tabular-nums">
                           ₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
                         </td>
-                        <td className="py-3.5">
+                        <td className="py-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            className={`px-2 py-0.5 rounded-md text-xs font-medium capitalize ${
                               b.status === "confirmed"
-                                ? "bg-emerald-100 text-emerald-800"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 : b.status === "completed"
-                                ? "bg-slate-100 text-slate-600"
-                                : "bg-rose-100 text-rose-700"
+                                ? "bg-slate-100 text-slate-600 border border-slate-200"
+                                : "bg-rose-50 text-rose-700 border border-rose-200"
                             }`}
                           >
                             {b.status}
@@ -649,59 +631,56 @@ export default function GiveToRentDashboard() {
         {activeTab === "earnings" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-xs text-slate-400 font-bold uppercase">Net Host Earnings</span>
-                <div className="text-3xl font-black text-emerald-700 mt-1">₹{totalHostEarnings}</div>
-                <p className="text-xs text-slate-500 mt-1">Directly credited to verified bank account</p>
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs text-slate-500 font-medium">Net Host Earnings</span>
+                <div className="text-2xl font-semibold text-emerald-700 mt-1 tabular-nums">₹{totalHostEarnings}</div>
+                <p className="text-xs text-slate-500 mt-1">Credited after booking completion</p>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-xs text-slate-400 font-bold uppercase">PARKIT Marketplace Fee</span>
-                <div className="text-3xl font-black text-slate-700 mt-1">
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs text-slate-500 font-medium">Platform Commission</span>
+                <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
                   ₹{Math.round(totalHostEarnings * (12 / 88))}
                 </div>
-                <p className="text-xs text-slate-500 mt-1">12% covering platform operations & gateways</p>
+                <p className="text-xs text-slate-500 mt-1">12% fee for payments &amp; support</p>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-premium">
-                <span className="text-xs text-slate-400 font-bold uppercase">Total Bookings</span>
-                <div className="text-3xl font-black text-parkit-royal mt-1">{totalBookingsCount}</div>
-                <p className="text-xs text-slate-500 mt-1">Verified check-ins recorded in database</p>
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <span className="text-xs text-slate-500 font-medium">Total Bookings</span>
+                <div className="text-2xl font-semibold text-slate-900 mt-1 tabular-nums">{totalBookingsCount}</div>
+                <p className="text-xs text-slate-500 mt-1">Verified check-ins</p>
               </div>
             </div>
 
             {myBookings.length === 0 ? (
-              <div className="bg-white rounded-3xl p-12 border border-slate-200 shadow-premium text-center">
-                <BarChart3 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-800">No Earnings Recorded Yet</h3>
+              <div className="bg-white rounded-xl p-12 border border-slate-200 text-center">
+                <BarChart3 className="w-10 h-10 text-slate-300 mx-auto mb-3" strokeWidth={1.5} />
+                <h3 className="text-base font-semibold text-slate-900">No earnings recorded yet</h3>
                 <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                  When drivers reserve and check into your parking bays, your real-time earnings, payouts, and monthly trends will be computed and displayed here.
+                  Completed driver bookings and payouts will appear here automatically.
                 </p>
               </div>
             ) : (
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-premium space-y-4">
-                <div className="flex items-center justify-between">
+              <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
+                <div className="pb-4 border-b border-slate-200 flex items-center justify-between">
                   <div>
-                    <h3 className="text-base font-black text-parkit-dark">Verified Host Revenue</h3>
-                    <p className="text-xs text-slate-500">Gross host earnings computed from database reservations (₹ INR)</p>
+                    <h3 className="text-base font-semibold text-slate-900">Payout Ledger</h3>
+                    <p className="text-xs text-slate-500">Itemized host earnings in INR</p>
                   </div>
-                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
-                    Live Verified Records
-                  </span>
                 </div>
 
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-200">
                   {myBookings.map((b) => (
                     <div key={b.id} className="py-3 flex items-center justify-between text-xs">
                       <div>
-                        <strong className="text-parkit-dark block">{b.listingTitle}</strong>
-                        <span className="text-slate-500">{b.date} • {b.startTime} - {b.endTime} • {b.vehicleNumber}</span>
+                        <strong className="text-slate-900 font-medium block">{b.listingTitle}</strong>
+                        <span className="text-slate-500 tabular-nums">{b.date} · {b.startTime} – {b.endTime} · {b.vehicleNumber}</span>
                       </div>
                       <div className="text-right">
-                        <span className="font-black text-emerald-700 text-sm">
+                        <span className="font-semibold text-emerald-700 text-sm tabular-nums">
                           +₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
                         </span>
-                        <p className="text-[10px] text-slate-400">Net Host Payout</p>
+                        <p className="text-[11px] text-slate-500">Net Payout</p>
                       </div>
                     </div>
                   ))}
@@ -713,12 +692,12 @@ export default function GiveToRentDashboard() {
 
         {/* TAB 6: MESSAGES & INQUIRIES */}
         {activeTab === "messages" && (
-          <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-premium space-y-4">
-            <h2 className="text-xl font-black text-parkit-dark">
-              Renter Questions & Chat Inquiries
+          <div className="bg-white rounded-xl p-6 border border-slate-200 space-y-4">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Driver Inquiries
             </h2>
 
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-200">
               {myListings.map((l) => {
                 const history = messages[l.id];
                 if (!history || history.length === 0) return null;
@@ -728,23 +707,23 @@ export default function GiveToRentDashboard() {
                   <div
                     key={l.id}
                     onClick={() => setSelectedChatListing(l)}
-                    className="py-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 px-3 rounded-2xl transition"
+                    className="py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 px-3 rounded-lg transition-colors duration-150"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-blue-100 text-parkit-royal flex items-center justify-center font-bold text-sm">
+                      <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-semibold text-sm">
                         {l.title.charAt(0)}
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-parkit-dark">{l.title}</h4>
+                        <h4 className="text-sm font-semibold text-slate-900">{l.title}</h4>
                         <p className="text-xs text-slate-500 line-clamp-1">
-                          {lastMsg.sender === "customer" ? "Renter: " : "You: "} {lastMsg.text}
+                          {lastMsg.sender === "customer" ? "Driver: " : "You: "} {lastMsg.text}
                         </p>
                       </div>
                     </div>
 
                     <div className="text-right flex-shrink-0">
-                      <span className="text-[10px] text-slate-400 font-semibold">{lastMsg.timestamp}</span>
-                      <span className="block text-xs font-bold text-emerald-700">Open Chat →</span>
+                      <span className="text-[11px] text-slate-400">{lastMsg.timestamp}</span>
+                      <span className="block text-xs font-medium text-emerald-700">Open chat →</span>
                     </div>
                   </div>
                 );

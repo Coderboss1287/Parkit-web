@@ -23,8 +23,8 @@ export const PARKING_CATEGORIES = [
     shortName: "Office",
     baseHourlyPrice: 60,
     icon: "Briefcase",
-    description: "Executive basement spots and tech park parking available on weekdays/weekends.",
-    badgeColor: "bg-indigo-100 text-indigo-800 border-indigo-200"
+    description: "Executive basement spots and corporate parking available on weekdays and weekends.",
+    badgeColor: "bg-slate-100 text-slate-700 border-slate-200"
   },
   {
     id: "commercial",
@@ -32,8 +32,8 @@ export const PARKING_CATEGORIES = [
     shortName: "Commercial",
     baseHourlyPrice: 80,
     icon: "Building",
-    description: "Multi-level parking towers in commercial business hubs with dedicated security.",
-    badgeColor: "bg-purple-100 text-purple-800 border-purple-200"
+    description: "Multi-level parking towers in business hubs with dedicated gate security.",
+    badgeColor: "bg-blue-50 text-blue-700 border-blue-200"
   },
   {
     id: "mall",

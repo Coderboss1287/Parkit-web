@@ -1,5 +1,4 @@
 import React from "react";
-import { ShieldCheck, Mail, Phone, MapPin, IndianRupee, Heart } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import ParkitLogo from "./ParkitLogo";
 
@@ -7,61 +6,63 @@ export default function Footer() {
   const { changeMode } = useApp();
 
   return (
-    <footer className="bg-[#0C1A30] text-slate-300 pt-16 pb-12 border-t border-slate-800">
+    <footer className="bg-white text-slate-600 pt-14 pb-10 border-t border-slate-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-slate-800/80">
-          {/* Brand Info (2 cols) */}
-          <div className="lg:col-span-2 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/10 p-2 flex items-center justify-center border border-white/20">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-10 border-b border-slate-200">
+          {/* Brand Info */}
+          <div className="lg:col-span-2 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 flex items-center justify-center">
                 <ParkitLogo className="w-full h-full object-contain" />
               </div>
-              <div>
-                <div className="flex items-center gap-1">
-                  <span className="text-2xl font-black text-white tracking-tight">PARK</span>
-                  <span className="text-2xl font-black text-parkit-sky tracking-tight">IT</span>
-                  <span className="w-2.5 h-2.5 rounded-full bg-parkit-green inline-block ml-1 shadow-glow-green animate-pulse" />
-                </div>
-                <p className="text-[10px] font-extrabold tracking-[0.2em] uppercase text-cyan-200">
-                  FIND IT • RENT IT • PARK IT
-                </p>
-              </div>
+              <span className="text-lg font-bold text-slate-900 tracking-tight">PARKIT</span>
             </div>
 
-            <p className="text-xs text-slate-400 leading-relaxed max-w-sm">
-              India's first smart two-sided parking rental marketplace. We connect drivers seeking guaranteed spaces with verified homeowners, societies, and corporate complexes across Mumbai, Navi Mumbai, and Thane.
+            <p className="text-xs text-slate-600 leading-relaxed max-w-sm">
+              Two-sided parking marketplace connecting drivers with verified hosts, residential societies, and commercial bays across India. All pricing in INR (₹).
             </p>
-
-            <div className="flex items-center gap-2 pt-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-bold text-slate-300">
-                <IndianRupee className="w-3.5 h-3.5 text-parkit-green" />
-                All Prices in Indian Rupees (₹ INR)
-              </span>
-            </div>
           </div>
 
-          {/* Quick Links */}
+          {/* For Drivers */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-white">For Drivers</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+              For Drivers
+            </h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <button onClick={() => changeMode("rent_it")} className="hover:text-parkit-sky transition">
+                <button
+                  type="button"
+                  onClick={() => changeMode("rent_it")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
                   Find Parking Nearby
                 </button>
               </li>
               <li>
-                <button onClick={() => changeMode("rent_it")} className="hover:text-parkit-sky transition">
-                  Mumbai Metro Station Lots
+                <button
+                  type="button"
+                  onClick={() => changeMode("rent_it")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
+                  Public & Transit Lots
                 </button>
               </li>
               <li>
-                <button onClick={() => changeMode("rent_it")} className="hover:text-parkit-sky transition">
-                  BKC Executive Bays
+                <button
+                  type="button"
+                  onClick={() => changeMode("rent_it")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
+                  Commercial & Office Bays
                 </button>
               </li>
               <li>
-                <button onClick={() => changeMode("rent_it")} className="hover:text-parkit-sky transition">
-                  EV Charging Proximity Spots
+                <button
+                  type="button"
+                  onClick={() => changeMode("rent_it")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
+                  EV Charging Spots
                 </button>
               </li>
             </ul>
@@ -69,54 +70,71 @@ export default function Footer() {
 
           {/* For Hosts */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-white">For Property Owners</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+              For Space Owners
+            </h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <button onClick={() => changeMode("give_to_rent")} className="hover:text-parkit-green transition">
+                <button
+                  type="button"
+                  onClick={() => changeMode("give_to_rent")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
                   List Your Space
                 </button>
               </li>
               <li>
-                <button onClick={() => changeMode("give_to_rent")} className="hover:text-parkit-green transition">
-                  Host Earnings Calculator
+                <button
+                  type="button"
+                  onClick={() => changeMode("give_to_rent")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
+                  Pricing Estimator
                 </button>
               </li>
               <li>
-                <button onClick={() => changeMode("give_to_rent")} className="hover:text-parkit-green transition">
-                  Society Visitor Bays
+                <button
+                  type="button"
+                  onClick={() => changeMode("give_to_rent")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
+                  Availability Manager
                 </button>
               </li>
               <li>
-                <button onClick={() => changeMode("give_to_rent")} className="hover:text-parkit-green transition">
-                  Corporate Weekend Lots
+                <button
+                  type="button"
+                  onClick={() => changeMode("give_to_rent")}
+                  className="hover:text-slate-900 transition-colors duration-150 cursor-pointer"
+                >
+                  Host Payouts
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Locations */}
+          {/* Coverage */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-white">Coverage Hubs</h4>
-            <ul className="space-y-2 text-xs text-slate-400">
-              <li>Bandra West & Carter Road</li>
-              <li>Bandra Kurla Complex (BKC)</li>
-              <li>Lower Parel & Worli</li>
-              <li>Vashi & CBD Belapur</li>
-              <li>Thane West & Ghodbunder</li>
-              <li>Panvel Terminus Hub</li>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+              Cities Supported
+            </h4>
+            <ul className="space-y-2 text-xs text-slate-500">
+              <li>Mumbai & Navi Mumbai</li>
+              <li>Pune & Pimpri-Chinchwad</li>
+              <li>Bengaluru & Hyderabad</li>
+              <li>Delhi NCR & Gurugram</li>
+              <li>Chennai, Kolkata & Ahmedabad</li>
+              <li>All Indian PIN Codes</li>
             </ul>
           </div>
         </div>
 
-        {/* Bottom Bar */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>© 2026 PARKIT Technologies India Pvt. Ltd. All rights reserved.</p>
-          <div className="flex items-center gap-4">
-            <span className="hover:text-slate-300 cursor-pointer">Privacy Policy</span>
-            <span>•</span>
-            <span className="hover:text-slate-300 cursor-pointer">Terms of Service</span>
-            <span>•</span>
-            <span className="hover:text-slate-300 cursor-pointer">Security Safeguards</span>
+        <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+          <p>© 2026 PARKIT Technologies India Pvt. Ltd.</p>
+          <div className="flex items-center gap-5">
+            <span className="hover:text-slate-900 transition-colors cursor-pointer">Privacy</span>
+            <span className="hover:text-slate-900 transition-colors cursor-pointer">Terms</span>
+            <span className="hover:text-slate-900 transition-colors cursor-pointer">Security</span>
           </div>
         </div>
       </div>

@@ -5,20 +5,16 @@ import {
   Calendar,
   Clock,
   Car,
-  Filter,
-  SlidersHorizontal,
   Map as MapIcon,
   List as ListIcon,
-  Sparkles,
   Zap,
   Shield,
   Layers,
-  ChevronDown,
-  Navigation,
-  Bot,
   LocateFixed,
   Building2,
-  Globe
+  Globe,
+  MessageSquare,
+  Loader2
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS, VEHICLE_TYPES } from "../data/categories";
@@ -486,41 +482,41 @@ export default function RentItDashboard() {
   const renderEmptyState = (compact = false) => {
     if (isBusySearching) {
       return (
-        <div className={`${compact ? "p-4" : "p-8"} text-center bg-white rounded-3xl border border-slate-200 shadow-sm`}>
-          <Sparkles className="w-7 h-7 text-parkit-royal mx-auto mb-2 animate-pulse" />
-          <p className="text-sm font-bold text-slate-800">
-            Scanning parking within {searchRadiusKm} km of {activeLocationLabel}...
+        <div className={`${compact ? "p-4 shadow-md" : "p-8"} text-center bg-white rounded-xl border border-slate-200`}>
+          <Loader2 className="w-5 h-5 text-blue-700 mx-auto mb-2 animate-spin" strokeWidth={1.75} />
+          <p className="text-sm font-semibold text-slate-900">
+            Searching parking within {searchRadiusKm} km of {activeLocationLabel}...
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            Querying verified community hosts & nearby official parking lots.
+            Checking verified hosts and nearby public parking lots.
           </p>
         </div>
       );
     }
 
     return (
-      <div className={`${compact ? "p-4 shadow-xl" : "p-8"} text-center bg-white rounded-3xl border border-slate-200`}>
-        {!compact && <Car className="w-10 h-10 text-slate-300 mx-auto mb-2" />}
-        <p className="text-sm font-extrabold text-slate-800">
-          No parking spots listed within {searchRadiusKm} km of {activeLocationLabel} yet — be the first to list a spot here!
+      <div className={`${compact ? "p-4 shadow-md" : "p-8"} text-center bg-white rounded-xl border border-slate-200`}>
+        {!compact && <Car className="w-8 h-8 text-slate-300 mx-auto mb-2" strokeWidth={1.75} />}
+        <p className="text-sm font-semibold text-slate-900">
+          No parking spots listed within {searchRadiusKm} km of {activeLocationLabel} yet.
         </p>
         <p className="text-xs text-slate-500 mt-1">
-          All distant spots outside your {searchRadiusKm} km search radius are hidden to keep results strictly local.
+          Expand your search radius or list a parking space in this area.
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
           {Number(searchRadiusKm) < 25 && (
             <button
               type="button"
               onClick={() => setSearchRadiusKm(nextExpandRadius)}
-              className="px-4 py-2 rounded-xl bg-blue-50 text-parkit-royal border border-blue-200 text-xs font-extrabold hover:bg-blue-100 transition cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white text-slate-700 border border-slate-300 text-xs font-medium hover:bg-slate-50 transition-colors duration-150 cursor-pointer"
             >
-              Expand Radius to {nextExpandRadius} km
+              Expand radius to {nextExpandRadius} km
             </button>
           )}
           <button
             type="button"
             onClick={() => setShowAddListing && setShowAddListing(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-xs font-extrabold shadow-sm hover:opacity-95 transition cursor-pointer"
+            className="px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors duration-150 cursor-pointer"
           >
             + List a Spot Here
           </button>
@@ -530,42 +526,38 @@ export default function RentItDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] pb-16">
+    <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Top Filter and Search Bar */}
-      <section className="bg-white border-b border-slate-200/90 py-5 px-4 sm:px-6 lg:px-8 shadow-sm">
+      <section className="bg-white border-b border-slate-200 py-5 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-parkit-royal text-xs font-bold uppercase tracking-wider mb-1 border border-blue-200">
-                <Car className="w-3 h-3 text-parkit-sky" />
-                <span>Customer Workspace • RENT IT</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-parkit-dark tracking-tight">
-                Discover Community & Official Parking Across India
+              <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
+                Find and reserve verified parking across India.
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500">
-                Compare peer-to-peer community hosts with free nearby OpenStreetMap official parking lots.
+              <p className="text-sm text-slate-600 mt-0.5">
+                Search real-time availability from local hosts and public parking lots.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
-              {/* Source Filter Pills: All Spots | Community Hosts | Official Parking */}
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+              {/* Source Filter Segmented Control: All Spots | Community Hosts | Public Lots */}
               <div
                 role="group"
                 aria-label="Parking Source Filter"
-                className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200"
+                className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200"
               >
                 <button
                   type="button"
                   onClick={() => setSpotSourceFilter("all")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
                     spotSourceFilter === "all"
-                      ? "bg-white text-parkit-royal shadow-sm"
-                      : "text-slate-600 hover:text-parkit-dark"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <span>All Spots</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/80 text-slate-700 font-extrabold">
+                  <span className="text-xs opacity-75 tabular-nums">
                     {communityCount + officialCount}
                   </span>
                 </button>
@@ -573,21 +565,15 @@ export default function RentItDashboard() {
                 <button
                   type="button"
                   onClick={() => setSpotSourceFilter("community")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
                     spotSourceFilter === "community"
-                      ? "bg-parkit-royal text-white shadow-sm"
-                      : "text-slate-600 hover:text-parkit-dark"
+                      ? "bg-blue-700 text-white"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <Building2 className="w-3.5 h-3.5" />
-                  <span>Community Hosts</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                      spotSourceFilter === "community"
-                        ? "bg-white/20 text-white"
-                        : "bg-blue-100 text-parkit-royal"
-                    }`}
-                  >
+                  <Building2 className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Hosts</span>
+                  <span className="text-xs opacity-80 tabular-nums">
                     {communityCount}
                   </span>
                 </button>
@@ -595,62 +581,56 @@ export default function RentItDashboard() {
                 <button
                   type="button"
                   onClick={() => setSpotSourceFilter("official")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
                     spotSourceFilter === "official"
-                      ? "bg-gradient-to-r from-indigo-600 to-emerald-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-parkit-dark"
+                      ? "bg-emerald-700 text-white"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>Official Parking</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                      spotSourceFilter === "official"
-                        ? "bg-white/20 text-white"
-                        : "bg-emerald-100 text-emerald-800"
-                    }`}
-                  >
+                  <Globe className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Public Lots</span>
+                  <span className="text-xs opacity-80 tabular-nums">
                     {isLoadingOfficialSpots ? "..." : officialCount}
                   </span>
                 </button>
               </div>
 
               {/* View Mode Toggle */}
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
-              <button
-                onClick={() => setViewMode("split")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                  viewMode === "split"
-                    ? "bg-white text-parkit-royal shadow-sm"
-                    : "text-slate-600 hover:text-parkit-dark"
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Split View</span>
-              </button>
-              <button
-                onClick={() => setViewMode("map")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                  viewMode === "map"
-                    ? "bg-white text-parkit-royal shadow-sm"
-                    : "text-slate-600 hover:text-parkit-dark"
-                }`}
-              >
-                <MapIcon className="w-3.5 h-3.5" />
-                <span>Map View</span>
-              </button>
-              <button
-                onClick={() => setViewMode("list")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                  viewMode === "list"
-                    ? "bg-white text-parkit-royal shadow-sm"
-                    : "text-slate-600 hover:text-parkit-dark"
-                }`}
-              >
-                <ListIcon className="w-3.5 h-3.5" />
-                <span>List View</span>
-              </button>
-            </div>
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+                <button
+                  onClick={() => setViewMode("split")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                    viewMode === "split"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Layers className="w-4 h-4" strokeWidth={1.75} />
+                  <span className="hidden sm:inline">Split</span>
+                </button>
+                <button
+                  onClick={() => setViewMode("map")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                    viewMode === "map"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <MapIcon className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Map</span>
+                </button>
+                <button
+                  onClick={() => setViewMode("list")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                    viewMode === "list"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <ListIcon className="w-4 h-4" strokeWidth={1.75} />
+                  <span>List</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -658,7 +638,7 @@ export default function RentItDashboard() {
           <div ref={searchBoxRef} className="relative pt-1">
             <form onSubmit={handleAtlasSearch} className="flex gap-2">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                 <input
                   type="text"
                   maxLength={160}
@@ -674,34 +654,34 @@ export default function RentItDashboard() {
                   }}
                   placeholder="Search any Indian city, locality, landmark, station, or 6-digit PIN (e.g. Panvel, Pune, Koramangala, 410206)..."
                   aria-label="Search any Indian city, locality, landmark, railway station, or PIN code"
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white shadow-inner transition"
+                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSearchingAtlas}
-                className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-parkit-royal to-parkit-sky text-white text-xs font-extrabold shadow-md hover:opacity-95 transition flex items-center gap-1.5 flex-shrink-0 cursor-pointer disabled:opacity-60"
+                className="px-4 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 flex-shrink-0 cursor-pointer disabled:opacity-60"
               >
-                <Sparkles className="w-3.5 h-3.5 text-cyan-200" />
-                <span>{isSearchingAtlas ? "Searching..." : "Search India"}</span>
+                <Search className="w-4 h-4" strokeWidth={1.75} />
+                <span>{isSearchingAtlas ? "Searching..." : "Search"}</span>
               </button>
             </form>
 
             {/* Pan-India Autocomplete Suggestions Dropdown */}
             {showAtlasDropdown && (atlasResults.length > 0 || locationSearchError) && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100 max-h-64 overflow-y-auto">
-                <div className="px-3.5 py-1.5 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                  <span>Pan-India Location Suggestions</span>
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden divide-y divide-slate-200 max-h-64 overflow-y-auto">
+                <div className="px-3.5 py-1.5 bg-slate-50 text-[11px] font-medium text-slate-500 flex items-center justify-between">
+                  <span>Location Suggestions</span>
                   <button
                     type="button"
                     onClick={() => setShowAtlasDropdown(false)}
-                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="text-slate-500 hover:text-slate-900 cursor-pointer"
                   >
                     Close
                   </button>
                 </div>
                 {locationSearchError && atlasResults.length === 0 ? (
-                  <div className="px-4 py-3 text-xs text-slate-600 font-semibold">
+                  <div className="px-4 py-3 text-xs text-slate-600 font-medium">
                     {locationSearchError}
                   </div>
                 ) : (
@@ -710,21 +690,21 @@ export default function RentItDashboard() {
                       key={item.id || `${item.lat}-${item.lng}-${item.label}`}
                       type="button"
                       onClick={() => handleSelectAtlasResult(item)}
-                      className="w-full px-4 py-2.5 text-left text-xs hover:bg-blue-50/80 flex items-start gap-2.5 transition cursor-pointer"
+                      className="w-full px-4 py-2.5 text-left text-xs hover:bg-slate-50 flex items-start gap-2.5 transition-colors duration-150 cursor-pointer"
                     >
-                      <MapPin className="w-4 h-4 text-parkit-royal flex-shrink-0 mt-0.5" />
+                      <MapPin className="w-4 h-4 text-blue-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-slate-900 truncate">
+                          <span className="font-semibold text-slate-900 truncate">
                             {item.label}
                           </span>
                           {item.postcode && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-slate-100 text-slate-600 font-bold flex-shrink-0">
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium flex-shrink-0 tabular-nums">
                               PIN {item.postcode}
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] text-slate-500 block truncate">
+                        <span className="text-xs text-slate-500 block truncate">
                           {item.displayName}
                         </span>
                       </div>
@@ -736,33 +716,33 @@ export default function RentItDashboard() {
           </div>
 
           {/* Primary Filter Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
             {/* Location selector */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-extrabold uppercase text-slate-500 flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-parkit-royal" />
-                  Indian City / Hub
+                <label className="text-xs font-medium text-slate-600 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                  City or Hub
                 </label>
                 <button
                   type="button"
                   onClick={handleTriggerGeolocation}
                   disabled={isLocating}
-                  className="text-[10px] font-extrabold text-parkit-royal hover:text-blue-700 flex items-center gap-1 transition cursor-pointer"
+                  className="text-xs font-medium text-blue-700 hover:text-blue-800 flex items-center gap-1 transition-colors duration-150 cursor-pointer"
                   title="Use Current GPS Location"
                 >
-                  <LocateFixed className={`w-3 h-3 text-parkit-sky ${isLocating ? "animate-spin" : ""}`} />
-                  <span>{isLocating ? "Locating..." : "Use Current Location"}</span>
+                  <LocateFixed className={`w-3.5 h-3.5 ${isLocating ? "animate-spin" : ""}`} strokeWidth={1.75} />
+                  <span>{isLocating ? "Locating..." : "Use GPS"}</span>
                 </button>
               </div>
               <select
                 value={selectedLocality}
                 onChange={(e) => handleLocalitySelect(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
               >
                 {(userLocation || selectedLocality.includes("My Current Location")) && (
                   <option value={selectedLocality.includes("My Current Location") ? selectedLocality : "📍 My Current Location (GPS)"}>
-                    📍 My Current Location (GPS)
+                    My Current Location (GPS)
                   </option>
                 )}
                 {!selectedLocality.includes("My Current Location") &&
@@ -779,15 +759,15 @@ export default function RentItDashboard() {
 
             {/* Category dropdown */}
             <div>
-              <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">
-                SELECT PARKING TYPE
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Parking Type
               </label>
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
               >
-                <option value="all">All 8 Parking Types</option>
+                <option value="all">All Parking Types</option>
                 {PARKING_CATEGORIES.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name} (from ₹{cat.baseHourlyPrice}/hr)
@@ -798,13 +778,13 @@ export default function RentItDashboard() {
 
             {/* Vehicle Type */}
             <div>
-              <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1">
                 Vehicle Type
               </label>
               <select
                 value={selectedVehicleType}
                 onChange={(e) => setSelectedVehicleType(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
               >
                 {VEHICLE_TYPES.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -816,8 +796,8 @@ export default function RentItDashboard() {
 
             {/* Date */}
             <div>
-              <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1 flex items-center gap-1">
-                <Calendar className="w-3 h-3 text-parkit-royal" />
+              <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
                 Date
               </label>
               <input
@@ -825,14 +805,14 @@ export default function RentItDashboard() {
                 value={selectedDate}
                 min={new Date().toISOString().split("T")[0]}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
               />
             </div>
 
             {/* Time Window */}
             <div>
-              <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1 flex items-center gap-1">
-                <Clock className="w-3 h-3 text-parkit-royal" />
+              <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
                 Start – End Time
               </label>
               <div className="flex items-center gap-1.5">
@@ -840,94 +820,114 @@ export default function RentItDashboard() {
                   type="time"
                   value={selectedStartTime}
                   onChange={(e) => setSelectedStartTime(e.target.value)}
-                  className="w-1/2 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                  className="w-1/2 px-2 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
                 />
                 <span className="text-slate-400 text-xs">-</span>
                 <input
                   type="time"
                   value={selectedEndTime}
                   onChange={(e) => setSelectedEndTime(e.target.value)}
-                  className="w-1/2 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                  className="w-1/2 px-2 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
                 />
               </div>
             </div>
           </div>
 
-          {/* Secondary Facility Pills and Max Price Filter */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
+          {/* Secondary Facility Filters and Max Price Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Filters:
+              <span className="text-xs font-medium text-slate-500 mr-1">
+                Amenities:
               </span>
 
-              <button
-                onClick={() => setFilterCoveredOnly(!filterCoveredOnly)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold border transition ${
+              <label
+                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterCoveredOnly
-                    ? "bg-blue-50 border-parkit-sky text-parkit-royal"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                    ? "bg-blue-50 border-blue-700 text-blue-800"
+                    : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                Covered Canopy
-              </button>
+                <input
+                  type="checkbox"
+                  checked={filterCoveredOnly}
+                  onChange={() => setFilterCoveredOnly(!filterCoveredOnly)}
+                  className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                <span>Covered Canopy</span>
+              </label>
 
-              <button
-                onClick={() => setFilterEVOnly(!filterEVOnly)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold border transition flex items-center gap-1 ${
+              <label
+                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterEVOnly
-                    ? "bg-purple-50 border-purple-400 text-purple-700"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                    ? "bg-blue-50 border-blue-700 text-blue-800"
+                    : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <Zap className="w-3 h-3 text-purple-600" />
-                EV Charging
-              </button>
+                <input
+                  type="checkbox"
+                  checked={filterEVOnly}
+                  onChange={() => setFilterEVOnly(!filterEVOnly)}
+                  className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                <Zap className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.75} />
+                <span>EV Charging</span>
+              </label>
 
-              <button
-                onClick={() => setFilterSecurityOnly(!filterSecurityOnly)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold border transition flex items-center gap-1 ${
+              <label
+                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterSecurityOnly
-                    ? "bg-emerald-50 border-emerald-400 text-emerald-700"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                    ? "bg-blue-50 border-blue-700 text-blue-800"
+                    : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <Shield className="w-3 h-3 text-emerald-600" />
-                24/7 Security
-              </button>
+                <input
+                  type="checkbox"
+                  checked={filterSecurityOnly}
+                  onChange={() => setFilterSecurityOnly(!filterSecurityOnly)}
+                  className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                <Shield className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.75} />
+                <span>24/7 Security</span>
+              </label>
 
-              <button
-                onClick={() => setFilterAvailableOnly(!filterAvailableOnly)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold border transition ${
+              <label
+                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterAvailableOnly
-                    ? "bg-emerald-50 border-emerald-400 text-emerald-700"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                    ? "bg-emerald-50 border-emerald-700 text-emerald-800"
+                    : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                Available Only
-              </button>
+                <input
+                  type="checkbox"
+                  checked={filterAvailableOnly}
+                  onChange={() => setFilterAvailableOnly(!filterAvailableOnly)}
+                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>Available Only</span>
+              </label>
             </div>
 
             {/* Radius Selector + Max Budget Slider */}
             <div className="flex flex-wrap items-center gap-4">
               {/* Strict Radius Filter */}
-              <div className="flex items-center gap-1.5" role="group" aria-label="Search Radius in Kilometers">
-                <span className="text-[11px] font-bold text-slate-500">Radius:</span>
+              <div className="flex items-center gap-1" role="group" aria-label="Search Radius in Kilometers">
+                <span className="text-xs font-medium text-slate-500 mr-1">Radius:</span>
                 {[2, 5, 10, 25].map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => setSearchRadiusKm(r)}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums ${
                       Number(searchRadiusKm) === r
-                        ? "bg-parkit-royal text-white border-parkit-royal shadow-sm"
-                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
                     }`}
                   >
                     {r} km
                   </button>
                 ))}
                 {![2, 5, 10, 25].includes(Number(searchRadiusKm)) && (
-                  <span className="px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-parkit-royal text-white border border-parkit-royal shadow-sm">
+                  <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900 text-white border border-slate-900 tabular-nums">
                     {searchRadiusKm} km
                   </span>
                 )}
@@ -935,8 +935,8 @@ export default function RentItDashboard() {
 
               {/* Price Slider */}
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-slate-500">Max Budget:</span>
-                <span className="font-extrabold text-parkit-royal text-xs">₹{maxPrice}/hr</span>
+                <span className="text-xs font-medium text-slate-500">Max rate:</span>
+                <span className="font-semibold text-slate-900 text-xs tabular-nums">₹{maxPrice}/hr</span>
                 <input
                   type="range"
                   min="30"
@@ -944,7 +944,7 @@ export default function RentItDashboard() {
                   step="10"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(Number(e.target.value))}
-                  className="w-24 accent-parkit-royal cursor-pointer"
+                  className="w-24 accent-blue-700 cursor-pointer"
                 />
               </div>
             </div>
@@ -959,20 +959,20 @@ export default function RentItDashboard() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: Listings Cards Column (5 Cols) */}
             <div className="lg:col-span-5 space-y-4 max-h-[800px] overflow-y-auto pr-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-600 gap-2">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-600 gap-2">
                 <span>
                   Showing {filteredListings.length}{" "}
                   {spotSourceFilter === "official"
-                    ? "official parking lots"
+                    ? "public parking lots"
                     : spotSourceFilter === "community"
-                    ? "community host spaces"
+                    ? "host parking spaces"
                     : "parking spots"}{" "}
                   within {searchRadiusKm} km
                 </span>
-                <span className="text-parkit-royal truncate max-w-[190px]" title={activeLocationLabel}>
+                <span className="text-slate-900 font-semibold truncate max-w-[200px]" title={activeLocationLabel}>
                   {officialProvider && spotSourceFilter !== "community"
                     ? `${officialProvider} • ${activeLocationLabel}`
-                    : `Nearest • ${activeLocationLabel}`}
+                    : activeLocationLabel}
                 </span>
               </div>
 
@@ -1061,11 +1061,11 @@ export default function RentItDashboard() {
 
         {viewMode === "list" && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-600 mb-2">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-600 mb-2">
               <span>
                 Showing {filteredListings.length} parking spaces within {searchRadiusKm} km
               </span>
-              <span className="text-parkit-royal">Nearest to {activeLocationLabel}</span>
+              <span className="text-slate-900 font-semibold">{activeLocationLabel}</span>
             </div>
 
             {filteredListings.length === 0 ? (
@@ -1097,14 +1097,14 @@ export default function RentItDashboard() {
         )}
       </main>
 
-      {/* Floating AI Helper Pill */}
+      {/* Floating Assistant Trigger */}
       <button
         type="button"
         onClick={() => setShowAIAssistant(true)}
-        className="fixed bottom-6 right-6 z-[45] px-4 py-3 bg-gradient-to-r from-parkit-royal to-parkit-sky text-white rounded-full shadow-2xl hover:scale-105 active:scale-95 transition flex items-center gap-2 font-bold text-xs shadow-glow-royal cursor-pointer"
+        className="fixed bottom-6 right-6 z-[45] px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 rounded-lg shadow-sm transition-colors duration-150 flex items-center gap-2 text-xs font-medium cursor-pointer"
         aria-label="Ask PARKIT AI"
       >
-        <Bot className="w-4 h-4 text-cyan-200 animate-bounce" />
+        <MessageSquare className="w-4 h-4 text-slate-300" strokeWidth={1.75} />
         <span>Ask PARKIT AI</span>
       </button>
 

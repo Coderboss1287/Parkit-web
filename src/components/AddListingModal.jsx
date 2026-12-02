@@ -5,7 +5,6 @@ import {
   X,
   Building2,
   MapPin,
-  Sparkles,
   CheckCircle,
   LocateFixed,
   Search,
@@ -42,29 +41,29 @@ function GeocodeDropdown({
   emptyHint = "Type a city, street, landmark, or 6-digit PIN code"
 }) {
   return (
-    <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-60 overflow-y-auto divide-y divide-slate-100">
-      <div className="px-3 py-1.5 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+    <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden max-h-60 overflow-y-auto divide-y divide-slate-200">
+      <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-medium text-slate-500 flex items-center justify-between">
         <span className="flex items-center gap-1.5">
           {isLoading ? (
             <>
-              <Loader2 className="w-3 h-3 animate-spin text-emerald-600" />
-              <span>Searching India via Photon & OSM...</span>
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" strokeWidth={1.75} />
+              <span>Searching locations across India...</span>
             </>
           ) : (
-            <span>India Location Suggestions</span>
+            <span>Location Suggestions</span>
           )}
         </span>
         <button
           type="button"
           onClick={onClose}
-          className="text-slate-400 hover:text-slate-700 font-bold"
+          className="text-slate-500 hover:text-slate-900 font-medium cursor-pointer"
         >
           Close
         </button>
       </div>
 
       {!isLoading && suggestions.length === 0 ? (
-        <div className="px-3.5 py-2.5 text-[11px] text-slate-500">{emptyHint}</div>
+        <div className="px-3.5 py-2.5 text-xs text-slate-500">{emptyHint}</div>
       ) : (
         suggestions.map((item, idx) => (
           <button
@@ -72,21 +71,14 @@ function GeocodeDropdown({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onSelect(item)}
-            className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/90 flex items-start gap-2.5 transition cursor-pointer"
+            className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-start gap-2.5 transition-colors duration-150 cursor-pointer"
           >
-            <MapPin className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+            <MapPin className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-900 truncate">
-                  {item.title || item.name}
-                </span>
-                {item.source && (
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 flex-shrink-0">
-                    {item.source}
-                  </span>
-                )}
+              <div className="text-xs font-semibold text-slate-900 truncate">
+                {item.title || item.name}
               </div>
-              <span className="text-[11px] text-slate-500 block truncate">
+              <span className="text-xs text-slate-500 block truncate">
                 {item.displayName || item.formattedAddress || item.locality}
               </span>
             </div>
@@ -284,7 +276,7 @@ export default function AddListingModal({ isOpen, onClose }) {
           className: "custom-listing-pin",
           html: `
             <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: grab;">
-              <div style="background: linear-gradient(135deg, #059669, #10b981); color: white; width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.5); border: 2.5px solid white;">
+              <div style="background: #047857; color: white; width: 32px; height: 32px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25); border: 2px solid white;">
                 <div style="transform: rotate(45deg); font-size: 13px; font-weight: 900; line-height: 1;">P</div>
               </div>
               <div style="width: 10px; height: 4px; background: rgba(0,0,0,0.3); border-radius: 50%; margin-top: 2px;"></div>
@@ -467,7 +459,7 @@ export default function AddListingModal({ isOpen, onClose }) {
       updatePinAndMap(snapLat, snapLng, 17);
       setIsLocatingStatusApprox(false);
       setAutoLocateStatus(
-        `✓ Address Pin Locked: ${snapLat.toFixed(4)}, ${snapLng.toFixed(4)} (${item.source || "OpenStreetMap"})`
+        `Address Pin Locked: ${snapLat.toFixed(4)}, ${snapLng.toFixed(4)}`
       );
     }
   };
@@ -651,41 +643,44 @@ export default function AddListingModal({ isOpen, onClose }) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.98, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col"
+          exit={{ opacity: 0, scale: 0.98, y: 12 }}
+          className="relative w-full max-w-2xl bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col"
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-emerald-600 to-parkit-green px-6 py-4 text-white flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Building2 className="w-5 h-5 text-white" />
+          <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
+                <Building2 className="w-4 h-4" strokeWidth={1.75} />
+              </div>
               <div>
-                <h3 className="font-extrabold text-base tracking-tight">List a New Parking Space</h3>
-                <p className="text-[11px] text-emerald-100">
-                  GIVE TO RENT • Turn vacant driveways, lots & bays into monthly income anywhere in India
+                <h3 className="font-semibold text-base text-slate-900 tracking-tight">List a New Parking Space</h3>
+                <p className="text-xs text-slate-500">
+                  Set your location, availability, and hourly or monthly pricing
                 </p>
               </div>
             </div>
 
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors duration-150 cursor-pointer"
+              aria-label="Close modal"
             >
-              <X className="w-4 h-4 text-white" />
+              <X className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
             </button>
           </div>
 
           {!isAuthenticated || !user ? (
             <div className="p-8 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
-                <Building2 className="w-7 h-7" />
+              <div className="w-11 h-11 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
+                <Building2 className="w-5 h-5" strokeWidth={1.75} />
               </div>
-              <h4 className="text-lg font-black text-parkit-dark">Sign In Required</h4>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Please sign in with your verified account before publishing a parking space listing.
+              <h4 className="text-lg font-semibold text-slate-900">Sign In Required</h4>
+              <p className="text-xs text-slate-600 max-w-sm mx-auto">
+                Sign in with your account to publish a parking listing.
               </p>
               <button
                 type="button"
@@ -694,7 +689,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                   if (setAuthInitialMode) setAuthInitialMode("login");
                   if (setShowAuthModal) setShowAuthModal(true);
                 }}
-                className="w-full max-w-xs py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-parkit-green text-white text-sm font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+                className="w-full max-w-xs py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors duration-150 cursor-pointer"
               >
                 Sign In to Continue
               </button>
@@ -702,16 +697,16 @@ export default function AddListingModal({ isOpen, onClose }) {
           ) : (
           <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5">
             {submitError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} />
                 <span>{submitError}</span>
               </div>
             )}
             {/* Title & Category */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Parking Space Title *
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Space Title *
                 </label>
                 <input
                   type="text"
@@ -719,19 +714,19 @@ export default function AddListingModal({ isOpen, onClose }) {
                   maxLength={120}
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Society Covered Bay / Office Plot"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                  placeholder="e.g. Covered Society Bay"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700 transition-colors duration-150"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  SELECT PARKING TYPE (Category) *
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Parking Type *
                 </label>
                 <select
                   value={formData.category}
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700 transition-colors duration-150"
                 >
                   {PARKING_CATEGORIES.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -742,12 +737,12 @@ export default function AddListingModal({ isOpen, onClose }) {
               </div>
             </div>
 
-            {/* Pan-India City / Locality & Full Building / Gate Address with 350ms Live Photon + Nominatim Autocomplete */}
+            {/* City / Locality & Full Address */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* CITY / LOCALITY / REGION * */}
+              {/* CITY / LOCALITY */}
               <div ref={localityWrapperRef} className="relative">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  City / Locality / Region *
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  City or Locality *
                 </label>
                 <div className="relative">
                   <input
@@ -763,13 +758,13 @@ export default function AddListingModal({ isOpen, onClose }) {
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setActiveAutocompleteField(null);
                     }}
-                    placeholder="Type city, town or PIN (e.g. Panvel, Pune, 411001)"
-                    className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                    placeholder="City, neighborhood, or PIN (e.g. Pune, 411001)"
+                    className="w-full pl-3 pr-8 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700 transition-colors duration-150"
                   />
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.75} />
                 </div>
-                <span className="block text-[10px] text-slate-400 mt-1">
-                  Search any city, town, landmark, or PIN across India
+                <span className="block text-[11px] text-slate-500 mt-1">
+                  Search any city, town, or PIN across India
                 </span>
 
                 {activeAutocompleteField === "locality" && (
@@ -778,7 +773,7 @@ export default function AddListingModal({ isOpen, onClose }) {
                     isLoading={isSearchingAutocomplete}
                     onSelect={(item) => handleSelectSuggestion("locality", item)}
                     onClose={() => setActiveAutocompleteField(null)}
-                    emptyHint="Type at least 2 characters for live India city & PIN suggestions"
+                    emptyHint="Type at least 2 characters for suggestions"
                   />
                 )}
               </div>
@@ -786,18 +781,18 @@ export default function AddListingModal({ isOpen, onClose }) {
               {/* FULL BUILDING / GATE ADDRESS * */}
               <div ref={addressWrapperRef} className="relative">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Full Building / Gate Address *
+                  <label className="text-xs font-medium text-slate-700">
+                    Street / Gate Address *
                   </label>
                   <button
                     type="button"
                     onClick={handleAutoLocateLive}
                     disabled={isAutoLocating}
-                    className="text-[11px] font-black text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1 transition cursor-pointer disabled:opacity-60"
-                    title="Auto-Locate via GPS (checks accuracy threshold for exact vs IP location)"
+                    className="text-xs font-medium text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    title="Auto-Locate via GPS"
                   >
-                    <LocateFixed className={`w-3.5 h-3.5 text-emerald-600 ${isAutoLocating ? "animate-spin" : ""}`} />
-                    <span>{isAutoLocating ? "Locating..." : "Auto-Locate"}</span>
+                    <LocateFixed className={`w-3.5 h-3.5 ${isAutoLocating ? "animate-spin" : ""}`} strokeWidth={1.75} />
+                    <span>{isAutoLocating ? "Locating..." : "Use GPS"}</span>
                   </button>
                 </div>
 
@@ -818,17 +813,17 @@ export default function AddListingModal({ isOpen, onClose }) {
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setActiveAutocompleteField(null);
                     }}
-                    placeholder="Type street, landmark or PIN (e.g. 410206, Hinjewadi Phase 1)"
-                    className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                    placeholder="Street address, landmark, or PIN"
+                    className="w-full pl-3 pr-8 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700 transition-colors duration-150"
                   />
                   {activeAutocompleteField === "address" && isSearchingAutocomplete ? (
-                    <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Loader2 className="w-4 h-4 text-emerald-700 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.75} />
                   ) : (
-                    <Navigation className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Navigation className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.75} />
                   )}
                 </div>
-                <span className="block text-[10px] text-slate-400 mt-1">
-                  Click any suggestion below to snap coordinates & pin
+                <span className="block text-[11px] text-slate-500 mt-1">
+                  Select a suggestion or drag the map pin below
                 </span>
 
                 {activeAutocompleteField === "address" && (
@@ -837,18 +832,17 @@ export default function AddListingModal({ isOpen, onClose }) {
                     isLoading={isSearchingAutocomplete}
                     onSelect={(item) => handleSelectSuggestion("address", item)}
                     onClose={() => setActiveAutocompleteField(null)}
-                    emptyHint="No matches yet — try entering your street, landmark, or 6-digit PIN"
+                    emptyHint="No matches yet — enter your street or PIN"
                   />
                 )}
               </div>
             </div>
 
-            {/* Coordinates Block & Mandatory Interactive 220px Leaflet Mini-Map Right Below */}
-            <div className="space-y-3">
-              {/* Latitude & Longitude Inputs */}
+            {/* Coordinates Block & Interactive Mini-Map */}
+            <div className="space-y-3 pt-2 border-t border-slate-200">
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
                     Latitude
                   </label>
                   <input
@@ -859,11 +853,11 @@ export default function AddListingModal({ isOpen, onClose }) {
                     required
                     value={formData.lat}
                     onChange={(e) => handleCoordinateInputChange("lat", e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
                     Longitude
                   </label>
                   <input
@@ -874,96 +868,85 @@ export default function AddListingModal({ isOpen, onClose }) {
                     required
                     value={formData.lng}
                     onChange={(e) => handleCoordinateInputChange("lng", e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700"
                   />
                 </div>
               </div>
 
-              {/* Status / Coarse IP Notice Banner */}
               {autoLocateStatus && (
                 <div
-                  className={`p-3 rounded-xl text-xs font-bold flex items-start gap-2.5 border transition ${
+                  className={`p-3 rounded-lg text-xs font-medium flex items-start gap-2.5 border ${
                     isLocatingStatusApprox
-                      ? "bg-amber-50 text-amber-950 border-amber-300 shadow-sm"
+                      ? "bg-amber-50 text-amber-900 border-amber-200"
                       : "bg-emerald-50 text-emerald-900 border-emerald-200"
                   }`}
                 >
                   {isLocatingStatusApprox ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" strokeWidth={1.75} />
                   ) : (
-                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" strokeWidth={1.75} />
                   )}
-                  <span className="flex-1 text-[11px] leading-snug">{autoLocateStatus}</span>
+                  <span className="flex-1 text-xs leading-snug">{autoLocateStatus}</span>
                 </div>
               )}
 
-              {/* Mandatory 220px Interactive Mini-Map Directly Below Lat/Lng */}
+              {/* Interactive Mini-Map */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Interactive Parking Bay Pin</span>
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                    <MapPin className="w-4 h-4 text-emerald-700" strokeWidth={1.75} />
+                    <span>Pin Location</span>
                   </label>
-                  <span className="text-[10px] font-bold text-slate-500">
-                    Drag pin or click map to adjust gate spot
+                  <span className="text-xs text-slate-500">
+                    Drag pin or click map to adjust gate entry
                   </span>
                 </div>
 
-                <div className="relative w-full h-[220px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner z-0">
+                <div className="relative w-full h-[220px] rounded-lg overflow-hidden border border-slate-200 bg-slate-100 z-0">
                   <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-                  {/* Top-Right OpenStreetMap Pill */}
-                  <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-xl shadow-md border border-slate-200 text-[10px] font-black text-slate-700 pointer-events-none">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>OpenStreetMap</span>
+                  <div className="absolute top-2.5 right-2.5 z-[400] bg-white px-2.5 py-1 rounded-md shadow-sm border border-slate-200 text-xs font-medium text-slate-700 pointer-events-none">
+                    Map Pin
                   </div>
 
-                  {/* Bottom-Right Crosshair "Center on Pin" Button */}
                   <button
                     type="button"
                     onClick={handleCenterOnPin}
-                    className="absolute bottom-2.5 right-2.5 z-[400] flex items-center gap-1.5 bg-white hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 px-3 py-1.5 rounded-xl shadow-lg border border-slate-200 text-[11px] font-extrabold transition cursor-pointer"
+                    className="absolute bottom-2.5 right-2.5 z-[400] flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 px-3 py-1.5 rounded-md shadow-sm border border-slate-200 text-xs font-medium transition-colors duration-150 cursor-pointer"
                     title="Center map view on pinned location"
                   >
-                    <Crosshair className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Center on Pin</span>
+                    <Crosshair className="w-3.5 h-3.5 text-emerald-700" strokeWidth={1.75} />
+                    <span>Center Pin</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* AI Suggested Pricing Widget & Breakdown */}
-            <div className="p-4 bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200 rounded-2xl">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-600" />
-                  <span className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
-                    AI Suggested Price Engine (Pan-India Dynamic)
-                  </span>
-                </div>
-                <span className="text-xs font-black text-emerald-700 bg-white px-2.5 py-0.5 rounded-full border border-emerald-200 shadow-sm">
-                  Suggested: ₹{suggestedObj.suggestedPrice}/hour
+            {/* Recommended Pricing Breakdown (Flattened) */}
+            <div className="pt-4 border-t border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900">
+                  Recommended Pricing
+                </span>
+                <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                  Suggested: ₹{suggestedObj.suggestedPrice}/hr
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] mb-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 {suggestedObj.breakdown.map((item, idx) => (
-                  <div key={idx} className="bg-white/80 p-2 rounded-xl border border-emerald-100">
-                    <span className="text-slate-500 block text-[10px]">{item.label}</span>
-                    <strong className="text-emerald-800">{item.value}</strong>
+                  <div key={idx}>
+                    <span className="text-slate-500 block text-[11px]">{item.label}</span>
+                    <strong className="text-slate-900 font-medium tabular-nums">{item.value}</strong>
                   </div>
                 ))}
               </div>
-
-              <p className="text-[10px] text-emerald-800 italic">
-                Formula: Suggested Price = Category Base (₹{suggestedObj.basePrice}) + Location Adj (₹{suggestedObj.locationAdjustment}) + Facility Premium (₹{suggestedObj.facilityPremium}) + Demand Dynamic (₹{suggestedObj.demandAdjustment}).
-              </p>
             </div>
 
             {/* Custom Price Overrides */}
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Hourly Rate (₹) *
                 </label>
                 <input
@@ -973,13 +956,13 @@ export default function AddListingModal({ isOpen, onClose }) {
                   max="50000"
                   value={formData.hourlyPrice}
                   onChange={(e) => setFormData({ ...formData, hourlyPrice: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Full Day Rate (₹)
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Daily Rate (₹)
                 </label>
                 <input
                   type="number"
@@ -987,13 +970,13 @@ export default function AddListingModal({ isOpen, onClose }) {
                   max="500000"
                   value={formData.dailyPrice}
                   onChange={(e) => setFormData({ ...formData, dailyPrice: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Monthly Pass (₹)
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Monthly Rate (₹)
                 </label>
                 <input
                   type="number"
@@ -1001,55 +984,55 @@ export default function AddListingModal({ isOpen, onClose }) {
                   max="5000000"
                   value={formData.monthlyPrice}
                   onChange={(e) => setFormData({ ...formData, monthlyPrice: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 tabular-nums"
                 />
               </div>
             </div>
 
             {/* Facilities Checkboxes */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Parking Amenities & Security
+              <label className="block text-xs font-medium text-slate-700 mb-2">
+                Amenities
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <label className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-100">
+                <label className="p-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-50">
                   <input
                     type="checkbox"
                     checked={formData.isCovered}
                     onChange={(e) => setFormData({ ...formData, isCovered: e.target.checked })}
-                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                   />
                   <span>Covered Bay</span>
                 </label>
 
-                <label className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-100">
+                <label className="p-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-50">
                   <input
                     type="checkbox"
                     checked={formData.hasCCTV}
                     onChange={(e) => setFormData({ ...formData, hasCCTV: e.target.checked })}
-                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                   />
-                  <span>CCTV Surveillance</span>
+                  <span>CCTV</span>
                 </label>
 
-                <label className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-100">
+                <label className="p-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-50">
                   <input
                     type="checkbox"
                     checked={formData.hasSecurity}
                     onChange={(e) => setFormData({ ...formData, hasSecurity: e.target.checked })}
-                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                   />
-                  <span>24/7 Gate Guard</span>
+                  <span>24/7 Guard</span>
                 </label>
 
-                <label className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-100">
+                <label className="p-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-700 flex items-center gap-2 cursor-pointer hover:bg-slate-50">
                   <input
                     type="checkbox"
                     checked={formData.hasEVCharging}
                     onChange={(e) => setFormData({ ...formData, hasEVCharging: e.target.checked })}
-                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                   />
-                  <span>EV Fast Charger</span>
+                  <span>EV Charger</span>
                 </label>
               </div>
             </div>
@@ -1058,32 +1041,32 @@ export default function AddListingModal({ isOpen, onClose }) {
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Opening Time
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Opens At
                   </label>
                   <input
                     type="time"
                     value={formData.openTime}
                     onChange={(e) => setFormData({ ...formData, openTime: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Closing Time
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Closes At
                   </label>
                   <input
                     type="time"
                     value={formData.closeTime}
                     onChange={(e) => setFormData({ ...formData, closeTime: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Recurring Open Days (e.g. Monday–Friday, 6 PM–11 PM)
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Available Days
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {DAYS_OF_WEEK.map((day) => {
@@ -1093,10 +1076,10 @@ export default function AddListingModal({ isOpen, onClose }) {
                         key={day}
                         type="button"
                         onClick={() => handleToggleRecurringDay(day)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer border ${
                           isSelected
-                            ? "bg-emerald-600 text-white shadow-sm"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            ? "bg-emerald-700 text-white border-emerald-700"
+                            : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
                         }`}
                       >
                         {day.slice(0, 3)}
@@ -1109,16 +1092,16 @@ export default function AddListingModal({ isOpen, onClose }) {
 
             {/* Description */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Access Instructions & Description
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Access Instructions
               </label>
               <textarea
                 rows={2}
                 maxLength={600}
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Mention gate number, height clearance, guard phone or security directions..."
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                placeholder="Mention gate number, height clearance, or entry notes..."
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700 transition-colors duration-150"
               />
             </div>
 
@@ -1127,10 +1110,10 @@ export default function AddListingModal({ isOpen, onClose }) {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-parkit-green hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] flex items-center justify-center gap-2"
+                className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <CheckCircle className="w-4 h-4" />
-                <span>{isSubmitting ? "Publishing..." : "Publish Parking Space to Marketplace"}</span>
+                <CheckCircle className="w-4 h-4" strokeWidth={1.75} />
+                <span>{isSubmitting ? "Publishing..." : "Publish Listing"}</span>
               </button>
             </div>
           </form>

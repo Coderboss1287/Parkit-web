@@ -33,42 +33,42 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-md w-full bg-slate-800/80 backdrop-blur-md rounded-3xl p-8 border border-slate-700 shadow-2xl">
-            <div className="w-16 h-16 mx-auto mb-4 bg-white/10 p-3 rounded-2xl flex items-center justify-center">
+        <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md w-full bg-white rounded-xl p-8 border border-slate-200 shadow-sm">
+            <div className="w-12 h-12 mx-auto mb-4 bg-slate-50 border border-slate-200 p-2.5 rounded-lg flex items-center justify-center">
               <ParkitLogo className="w-full h-full object-contain" />
             </div>
 
-            <h1 className="text-2xl font-black text-white mb-2">
-              PARK<span className="text-sky-400">IT</span>
-            </h1>
+            <h1 className="text-xl font-semibold text-slate-900 mb-2">PARKIT</h1>
 
-            <p className="text-sm text-slate-300 font-medium mb-6">
-              An unexpected issue occurred while rendering the interface.
+            <p className="text-sm text-slate-600 mb-6">
+              An unexpected error occurred while rendering this view.
             </p>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <button
+                type="button"
                 onClick={this.handleReload}
-                className="w-full py-3 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-bold rounded-xl shadow-lg transition active:scale-95"
+                className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium rounded-lg transition-colors duration-150 cursor-pointer"
               >
-                Reload Website
+                Reload Page
               </button>
 
               <button
+                type="button"
                 onClick={this.handleResetState}
-                className="w-full py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-300 text-xs font-semibold rounded-xl transition"
+                className="w-full py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer"
               >
-                Reset Saved State & Reload
+                Reset Local State & Reload
               </button>
             </div>
 
             {!import.meta.env.PROD && this.state.error && (
-              <details className="mt-6 text-left text-xs text-slate-400 bg-slate-900/80 p-3 rounded-xl overflow-auto max-h-32">
-                <summary className="cursor-pointer font-semibold text-slate-300 mb-1">
+              <details className="mt-6 text-left text-xs text-slate-500 bg-slate-50 border border-slate-200 p-3 rounded-lg overflow-auto max-h-32">
+                <summary className="cursor-pointer font-medium text-slate-700 mb-1">
                   Technical Details
                 </summary>
-                <p className="font-mono text-[11px] text-rose-300">
+                <p className="font-mono text-[11px] text-rose-700">
                   {this.state.error.toString()}
                 </p>
               </details>
@@ -81,4 +81,3 @@ export default class ErrorBoundary extends React.Component {
     return this.props.children;
   }
 }
-

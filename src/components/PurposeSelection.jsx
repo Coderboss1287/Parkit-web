@@ -1,6 +1,5 @@
 import React from "react";
-import { motion } from "framer-motion";
-import { Building2, Car, ArrowRight, ShieldCheck, IndianRupee, Sparkles, Navigation } from "lucide-react";
+import { Building2, Car, ArrowRight, Check } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import ParkitLogo from "./ParkitLogo";
 
@@ -8,198 +7,130 @@ export default function PurposeSelection() {
   const { user, changeMode } = useApp();
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F7FAFC] via-[#EDF4FC] to-[#E2EEFC] flex flex-col justify-between p-4 sm:p-6 md:p-12 relative overflow-hidden">
-      {/* Decorative Geometric Background Gradients */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 bg-parkit-sky/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-parkit-green/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-parkit-royal/5 rounded-full blur-3xl pointer-events-none" />
-
-      {/* Header with Logo */}
-      <header className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 max-w-6xl mx-auto w-full">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 flex-shrink-0 flex items-center justify-center">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-8 lg:p-12">
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 max-w-5xl mx-auto w-full pb-6 border-b border-slate-200">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 flex-shrink-0 flex items-center justify-center">
             <ParkitLogo className="w-full h-full object-contain" />
           </div>
-          <div>
-            <div className="flex items-center gap-1">
-              <span className="text-2xl font-black text-parkit-royal tracking-tight">PARK</span>
-              <span className="text-2xl font-black text-parkit-sky tracking-tight">IT</span>
-              <span className="w-2 h-2 rounded-full bg-parkit-green inline-block ml-0.5 animate-pulse" />
-            </div>
-            <p className="text-[10px] font-bold tracking-widest uppercase text-slate-400">
-              FIND IT • RENT IT • PARK IT
-            </p>
-          </div>
+          <span className="text-lg font-bold text-slate-900 tracking-tight">PARKIT</span>
         </div>
 
-        {/* User greeting */}
-        <div className="flex items-center gap-2 bg-white/80 backdrop-blur-md px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-slate-200 shadow-sm text-xs font-semibold text-slate-700 max-w-full">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping flex-shrink-0" />
-          <span className="truncate">
-            Signed in as <strong className="text-parkit-royal">{user?.name || "User"}</strong>
+        <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600">
+          <span>
+            Signed in as <strong className="text-slate-900 font-medium">{user?.name || "User"}</strong>
             {user?.role && (
-              <span className="ml-1.5 px-2 py-0.5 text-[10px] uppercase tracking-wider font-extrabold rounded-full bg-blue-100 text-parkit-royal">
-                {user.role === "owner" ? "Space Owner" : "Driver"}
+              <span className="ml-2 text-slate-500">
+                ({user.role === "owner" ? "Space Owner" : "Driver"})
               </span>
             )}
           </span>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="relative z-10 max-w-5xl mx-auto w-full my-auto py-6 sm:py-8">
-        <div className="text-center mb-8 sm:mb-10 md:mb-14">
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-parkit-royal text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-3.5 sm:mb-4"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-parkit-sky flex-shrink-0" />
-            <span>Two-Sided Smart Parking Ecosystem</span>
-          </motion.div>
-          <motion.h1
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="font-black text-parkit-dark tracking-tight leading-[1.15]"
-            style={{ fontSize: "clamp(1.75rem, 6.5vw, 3.75rem)" }}
-          >
-            WHAT WOULD YOU LIKE <br className="hidden sm:inline" />
-            TO DO TODAY?
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.2 }}
-            className="text-slate-600 text-xs sm:text-sm md:text-base max-w-xl mx-auto mt-2.5 sm:mt-3 px-1"
-          >
-            Select an action to launch your customized workspace. You can switch between Renter and Host modes anytime.
-          </motion.p>
+      {/* Main Content */}
+      <main className="max-w-4xl mx-auto w-full my-auto py-10">
+        <div className="text-center mb-10">
+          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight">
+            Choose how you want to use PARKIT
+          </h1>
+          <p className="text-slate-600 text-sm max-w-xl mx-auto mt-2.5">
+            Switch between finding parking and managing host listings anytime from the top navigation.
+          </p>
         </div>
 
-        {/* The Two Main Interactive Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 md:gap-8">
-          {/* CARD 1: GIVE TO RENT */}
-          <motion.div
-            whileHover={{ y: -8, scale: 1.015 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-            className="group relative bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 md:p-10 shadow-premium-lg border-2 border-transparent hover:border-parkit-green/60 transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Host Card */}
+          <div
             onClick={() => changeMode("give_to_rent")}
+            className="bg-white rounded-xl p-7 border border-slate-200 hover:border-slate-300 transition-colors duration-150 flex flex-col justify-between cursor-pointer"
           >
-            {/* Ambient hover glow */}
-            <div className="absolute top-0 right-0 w-56 h-56 bg-emerald-50 rounded-full blur-2xl group-hover:bg-emerald-100/70 transition-colors pointer-events-none" />
-
             <div>
-              {/* Badge */}
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold uppercase tracking-wider mb-6 border border-emerald-200">
-                <IndianRupee className="w-3 h-3" />
-                Monetize Idle Space
+              <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mb-5">
+                <Building2 className="w-5 h-5" strokeWidth={1.75} />
               </div>
 
-              {/* Icon Container */}
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-parkit-green text-white flex items-center justify-center shadow-lg shadow-emerald-500/25 mb-6 group-hover:rotate-3 transition-transform">
-                <Building2 className="w-8 h-8" />
-              </div>
-
-              {/* Title & Subtitle */}
-              <h2 className="text-2xl md:text-3xl font-black text-parkit-dark tracking-tight mb-2 group-hover:text-emerald-700 transition-colors">
-                GIVE TO RENT
+              <h2 className="text-xl font-bold text-slate-900 mb-2">
+                List Your Parking Space
               </h2>
               <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                Have an empty parking space? Turn it into income. List driveways, society slots, corporate basements or private garages.
+                Rent out unused residential bays, private driveways, or commercial slots and track bookings directly.
               </p>
 
-              {/* Quick Perks */}
-              <div className="space-y-2 mb-8 text-xs text-slate-500 font-medium">
+              <div className="space-y-2 mb-7 text-xs text-slate-600">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Earn up to ₹25,000/month with zero hassle</span>
+                  <Check className="w-4 h-4 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                  <span>Set hourly, daily, or monthly pricing</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Set your own calendar, hourly rates & blocked hours</span>
+                  <Check className="w-4 h-4 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                  <span>Manage availability windows and blocked dates</span>
                 </div>
               </div>
             </div>
 
-            {/* CTA Button */}
             <button
               type="button"
-              className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 to-parkit-green hover:from-emerald-700 hover:to-emerald-500 text-white font-extrabold text-sm md:text-base flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 group-hover:shadow-emerald-600/40 transition-all"
+              className="w-full py-2.5 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
             >
-              <span>List Your Space</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              <span>Open Host Dashboard</span>
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
             </button>
-          </motion.div>
+          </div>
 
-          {/* CARD 2: RENT IT */}
-          <motion.div
-            whileHover={{ y: -8, scale: 1.015 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-            className="group relative bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 md:p-10 shadow-premium-lg border-2 border-transparent hover:border-parkit-sky/60 transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer"
+          {/* Driver Card */}
+          <div
             onClick={() => changeMode("rent_it")}
+            className="bg-white rounded-xl p-7 border border-slate-200 hover:border-slate-300 transition-colors duration-150 flex flex-col justify-between cursor-pointer"
           >
-            {/* Ambient hover glow */}
-            <div className="absolute top-0 right-0 w-56 h-56 bg-sky-50 rounded-full blur-2xl group-hover:bg-sky-100/70 transition-colors pointer-events-none" />
-
             <div>
-              {/* Badge */}
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-parkit-royal text-xs font-bold uppercase tracking-wider mb-6 border border-blue-200">
-                <Navigation className="w-3 h-3 text-parkit-sky" />
-                Smart Location Search
+              <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center mb-5">
+                <Car className="w-5 h-5" strokeWidth={1.75} />
               </div>
 
-              {/* Icon Container */}
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-parkit-royal to-parkit-sky text-white flex items-center justify-center shadow-lg shadow-blue-500/25 mb-6 group-hover:-rotate-3 transition-transform">
-                <Car className="w-8 h-8" />
-              </div>
-
-              {/* Title & Subtitle */}
-              <h2 className="text-2xl md:text-3xl font-black text-parkit-dark tracking-tight mb-2 group-hover:text-parkit-royal transition-colors">
-                RENT IT
+              <h2 className="text-xl font-bold text-slate-900 mb-2">
+                Find & Reserve Parking
               </h2>
               <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                Find your perfect parking spot nearby. Book guaranteed hourly, daily or monthly spaces in Mumbai, Navi Mumbai & Thane.
+                Search verified host bays and nearby public parking lots across Indian cities, landmarks, and PIN codes.
               </p>
 
-              {/* Quick Perks */}
-              <div className="space-y-2 mb-8 text-xs text-slate-500 font-medium">
+              <div className="space-y-2 mb-7 text-xs text-slate-600">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-parkit-sky" />
-                  <span>30% cheaper than commercial valets & traffic tickets</span>
+                  <Check className="w-4 h-4 text-blue-700 flex-shrink-0" strokeWidth={1.75} />
+                  <span>Filter strictly within your target radius</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-parkit-sky" />
-                  <span>Pre-booking chat with owner & verified gate access</span>
+                  <Check className="w-4 h-4 text-blue-700 flex-shrink-0" strokeWidth={1.75} />
+                  <span>Pre-booking host chat and instant gate pass</span>
                 </div>
               </div>
             </div>
 
-            {/* CTA Button */}
             <button
               type="button"
-              className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-parkit-royal to-parkit-sky hover:from-[#064294] hover:to-[#2298d4] text-white font-extrabold text-sm md:text-base flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 group-hover:shadow-blue-600/40 transition-all"
+              className="w-full py-2.5 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
             >
               <span>Find Parking</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
             </button>
-          </motion.div>
+          </div>
         </div>
 
-        {/* Explore Landing Page Link */}
         <div className="text-center mt-8">
           <button
+            type="button"
             onClick={() => changeMode("landing")}
-            className="text-xs font-bold text-slate-500 hover:text-parkit-royal transition underline underline-offset-4"
+            className="text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors duration-150 underline underline-offset-4 cursor-pointer"
           >
-            ← View PARKIT Landing Page & Product Overview
+            Back to overview
           </button>
         </div>
       </main>
 
-      {/* Footer info */}
-      <footer className="relative z-10 max-w-6xl mx-auto w-full text-center text-xs text-slate-400">
-        PARKIT © 2026 • Designed for seamless urban mobility across Mumbai Metropolitan Region
+      <footer className="max-w-5xl mx-auto w-full pt-6 border-t border-slate-200 text-center text-xs text-slate-500">
+        PARKIT © 2026
       </footer>
     </div>
   );

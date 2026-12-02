@@ -130,7 +130,7 @@ function normalizeNominatimItem(item, idx) {
     lat: Number(lat.toFixed(6)),
     lng: Number(lng.toFixed(6)),
     boundingbox: normalizeBoundingBox(item?.boundingbox, lat, lng),
-    source: "Nominatim India"
+    source: "Location Directory"
   };
 }
 
@@ -177,7 +177,7 @@ function normalizePhotonFeature(feature, idx) {
     lat: Number(lat.toFixed(6)),
     lng: Number(lng.toFixed(6)),
     boundingbox,
-    source: "Photon India"
+    source: "Location Directory"
   };
 }
 

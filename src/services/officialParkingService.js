@@ -217,7 +217,7 @@ function normalizeOsmElement(el, index, originLat, originLng) {
     distanceKm,
     distanceMeters: Math.round(distanceKm * 1000),
     source: "official_map",
-    sourceLabel: "Official Parking (OSM)",
+    sourceLabel: "Public Parking",
     isVerifiedOfficial: true,
     isCommunityHost: false,
     googleMapsUri,
@@ -249,11 +249,11 @@ function normalizeOsmElement(el, index, originLat, originLng) {
     owner: {
       id: "official-osm-authority",
       name: operator || "Municipal / Public Authority",
-      type: "Official Public Lot",
+      type: "Public Lot",
       verified: true,
       maskedPhone: "Navigate Externally"
     },
-    description: `${parkingType} (${accessType}, Fee: ${feeStatus}${capacity ? `, Capacity: ~${capacity} spaces` : ""}). Verified OpenStreetMap official parking data.`
+    description: `${parkingType} (${accessType}, Fee: ${feeStatus}${capacity ? `, Capacity: ~${capacity} spaces` : ""}). Public parking facility.`
   };
 }
 
@@ -341,14 +341,13 @@ export async function fetchNearbyOfficialParking({ lat, lng, radiusMeters = 3000
     await throttleUpstreamRequest();
 
     let spots = [];
-    let provider = "OpenStreetMap Overpass";
+    let provider = "Public Parking Directory";
 
     for (let i = 0; i < OVERPASS_ENDPOINTS.length; i += 1) {
       const endpoint = OVERPASS_ENDPOINTS[i];
       try {
         spots = await queryOverpassEndpoint(endpoint, numericLat, numericLng, safeRadius);
-        provider =
-          i === 0 ? "OpenStreetMap Overpass" : "OpenStreetMap Overpass (Kumi Mirror)";
+        provider = "Public Parking Directory";
         break;
       } catch {
         // Automatically retry against secondary mirror endpoint

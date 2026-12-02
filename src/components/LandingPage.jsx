@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
 import {
   Search,
   MapPin,
@@ -7,47 +6,38 @@ import {
   Clock,
   Car,
   Building2,
-  ShieldCheck,
-  Sparkles,
   ArrowRight,
-  IndianRupee,
-  CheckCircle,
-  HelpCircle,
   ChevronDown,
-  Navigation,
-  Bot,
-  Zap,
-  Lock,
-  Layers
+  Check
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS } from "../data/categories";
 
 const FAQ_ITEMS = [
   {
-    q: "How does PARKIT find the closest parking spot?",
-    a: "When you enter a destination or tap Auto-Locate, PARKIT's real-time location engine scans your immediate 50m zone and automatically expands outward across your neighborhood to pinpoint the closest available, verified parking spot."
+    q: "How does PARKIT find nearby parking?",
+    a: "Enter any Indian city, locality, landmark, or 6-digit PIN code, or use your current location. PARKIT filters verified host bays and nearby public parking lots strictly within your chosen search radius."
   },
   {
-    q: "Can I chat with the parking space owner before booking?",
-    a: "Yes! Every listing features in-app pre-booking chat and masked phone calling. You can verify gate clearances, SUV compatibility, and security protocols directly with the owner before paying."
+    q: "Can I contact the parking host before booking?",
+    a: "Yes. Every host listing includes pre-booking chat and masked phone calling so you can verify gate clearance, vehicle fit, and access hours prior to confirming."
   },
   {
-    q: "How do owners receive payouts?",
-    a: "PARKIT charges a standard 12% platform fee covering insurance and transaction fees. The remaining 88% is automatically credited to the owner's bank account or UPI ID upon guest check-in."
+    q: "How do host payouts work?",
+    a: "PARKIT retains a 12% service fee covering support and payment processing. Hosts receive the remaining 88% after check-in."
   },
   {
-    q: "What prevents double-booking for the same parking space?",
-    a: "PARKIT features real-time slot conflict prevention. Once a time slot is reserved and confirmed, it is locked in the registry and cannot be booked by any other driver."
+    q: "How are double-bookings prevented?",
+    a: "Once a reservation is confirmed for a time window, overlapping requests for that slot are blocked automatically."
   },
   {
-    q: "What if I need to cancel my parking booking?",
-    a: "Bookings can be cancelled anytime before the start time directly from the My Bookings page with instant refund simulation."
+    q: "Can I cancel a reservation?",
+    a: "Yes. Active reservations can be cancelled before their start time directly from My Bookings."
   }
 ];
 
 export default function LandingPage() {
-  const { changeMode, setShowAIAssistant, selectSearchLocation } = useApp();
+  const { changeMode, selectSearchLocation } = useApp();
 
   const [locality, setLocality] = useState("Mumbai, Maharashtra");
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
@@ -70,93 +60,53 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] overflow-x-hidden">
-      {/* 1. CINEMATIC HERO SECTION */}
-      <section className="relative min-h-[calc(100vh-5rem)] flex flex-col justify-center pt-8 sm:pt-14 pb-12 sm:pb-20 px-3.5 sm:px-6 lg:px-8 overflow-hidden bg-gradient-to-b from-[#EDF5FD] via-[#F4F8FC] to-[#F7FAFC]">
-        {/* Animated Background Geometric Elements */}
-        <div className="absolute top-0 right-0 w-[320px] sm:w-[600px] h-[320px] sm:h-[600px] bg-gradient-to-br from-parkit-sky/20 to-parkit-royal/10 rounded-full blur-3xl pointer-events-none -mr-32 sm:-mr-48 -mt-32 sm:-mt-48" />
-        <div className="absolute bottom-0 left-0 w-[280px] sm:w-[500px] h-[280px] sm:h-[500px] bg-parkit-green/15 rounded-full blur-3xl pointer-events-none -ml-24 sm:-ml-36" />
+    <div className="min-h-screen bg-slate-50 overflow-x-hidden">
+      {/* 1. HERO SECTION */}
+      <section className="bg-white border-b border-slate-200 py-12 sm:py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-5xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
+            <h1 className="text-3xl sm:text-5xl font-bold text-slate-900 tracking-tight leading-tight">
+              Find and reserve verified parking across India.
+            </h1>
 
-        <div className="max-w-7xl mx-auto w-full relative z-10">
-          <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-10 px-1 sm:px-0">
-            {/* Animated Tagline Pill */}
-            <motion.div
-              initial={{ opacity: 0, y: -15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1 sm:py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-slate-200 shadow-sm text-[10.5px] sm:text-xs font-bold text-parkit-royal uppercase tracking-wide sm:tracking-wider mb-4 sm:mb-5 max-w-full"
-            >
-              <span className="w-2 h-2 rounded-full bg-parkit-green animate-ping flex-shrink-0" />
-              <span className="truncate">FIND IT • RENT IT • PARK IT</span>
-            </motion.div>
+            <p className="mt-4 text-sm sm:text-base text-slate-600 leading-relaxed">
+              Search real-time availability from local hosts and public parking lots.
+            </p>
 
-            {/* Main Headline */}
-            <motion.h1
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.1 }}
-              className="font-black text-parkit-dark tracking-tight leading-[1.14] break-words"
-              style={{ fontSize: "clamp(1.9rem, 7.5vw, 4.25rem)" }}
-            >
-              Your Space. Your Spot. <br className="hidden sm:inline" />
-              <span className="bg-gradient-to-r from-parkit-royal via-parkit-sky to-parkit-green bg-clip-text text-transparent">
-                Your PARKIT.
-              </span>
-            </motion.h1>
-
-            {/* Subheading */}
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.6, delay: 0.2 }}
-              className="mt-3.5 sm:mt-4 text-xs sm:text-base lg:text-lg text-slate-600 font-medium max-w-2xl mx-auto px-1 sm:px-0 leading-relaxed"
-            >
-              Find parking nearby or turn your empty parking space into income. Guaranteed reservations across India.
-            </motion.p>
-
-            {/* Dual CTAs */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.3 }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 mt-6 sm:mt-8 w-full max-w-xs sm:max-w-none mx-auto"
-            >
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 mt-7">
               <button
+                type="button"
                 onClick={() => changeMode("rent_it")}
-                className="w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 bg-gradient-to-r from-parkit-royal to-parkit-sky hover:from-[#064294] hover:to-[#2298d4] text-white font-extrabold text-sm sm:text-base rounded-2xl shadow-glow-royal hover:scale-105 active:scale-95 transition flex items-center justify-center gap-2.5"
+                className="px-6 py-3 bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Car className="w-5 h-5 flex-shrink-0" />
+                <Car className="w-4 h-4" strokeWidth={1.75} />
                 <span>Find Parking</span>
-                <ArrowRight className="w-4 h-4 ml-0.5 flex-shrink-0" />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </button>
 
               <button
+                type="button"
                 onClick={() => changeMode("give_to_rent")}
-                className="w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 bg-white hover:bg-slate-50 text-slate-800 font-extrabold text-sm sm:text-base rounded-2xl border-2 border-slate-200 hover:border-parkit-green shadow-sm hover:scale-105 active:scale-95 transition flex items-center justify-center gap-2.5"
+                className="px-6 py-3 bg-white hover:bg-slate-50 text-slate-900 font-medium text-sm rounded-lg border border-slate-300 transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Building2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+                <Building2 className="w-4 h-4 text-emerald-700" strokeWidth={1.75} />
                 <span>List Your Space</span>
               </button>
-            </motion.div>
+            </div>
           </div>
 
-          {/* Location & Time Search Bar Card */}
-          <motion.div
-            initial={{ opacity: 0, y: 25 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.4 }}
-            className="max-w-4xl mx-auto bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-premium-lg border border-slate-200/90 w-full"
-          >
-            <form onSubmit={handleHeroSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {/* Location & Time Search Bar */}
+          <div className="max-w-4xl mx-auto bg-slate-50 rounded-xl p-4 sm:p-5 border border-slate-200">
+            <form onSubmit={handleHeroSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-parkit-royal flex-shrink-0" />
-                  <span>Select City / Locality</span>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+                  <span>City or Hub</span>
                 </label>
                 <select
                   value={locality}
                   onChange={(e) => setLocality(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
                 >
                   {MAJOR_INDIAN_HUBS.map((loc) => (
                     <option key={loc.name} value={loc.name}>
@@ -167,37 +117,37 @@ export default function LandingPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-parkit-royal flex-shrink-0" />
-                  <span>Parking Date</span>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+                  <span>Date</span>
                 </label>
                 <input
                   type="date"
                   value={date}
                   min={new Date().toISOString().split("T")[0]}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-parkit-royal flex-shrink-0" />
-                  <span>Start & End Hours</span>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+                  <span>Hours</span>
                 </label>
-                <div className="flex items-center gap-1.5 w-full">
+                <div className="flex items-center gap-1.5">
                   <input
                     type="time"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="flex-1 min-w-0 px-2 sm:px-2.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 text-center focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white"
+                    className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
                   />
-                  <span className="text-slate-400 text-xs font-bold px-0.5">-</span>
+                  <span className="text-slate-400 text-xs">–</span>
                   <input
                     type="time"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="flex-1 min-w-0 px-2 sm:px-2.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 text-center focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white"
+                    className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
                   />
                 </div>
               </div>
@@ -205,118 +155,113 @@ export default function LandingPage() {
               <div className="flex items-end">
                 <button
                   type="submit"
-                  className="w-full py-3 sm:py-3.5 bg-gradient-to-r from-parkit-royal to-parkit-sky hover:opacity-95 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 active:scale-98"
+                  className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-medium text-xs sm:text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Search className="w-4 h-4 flex-shrink-0" />
+                  <Search className="w-4 h-4" strokeWidth={1.75} />
                   <span>Search Parking</span>
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       </section>
 
-      {/* 2. 8 PARKING CATEGORIES SHOWCASE */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="text-center mb-12">
-          <span className="text-xs font-bold text-parkit-royal uppercase tracking-wider bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
-            SELECT PARKING TYPE
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-black text-parkit-dark mt-2 tracking-tight">
-            Comprehensive Space Categories
+      {/* 2. PARKING CATEGORIES */}
+      <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="mb-8">
+          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+            Parking Categories
           </h2>
-          <p className="text-sm text-slate-500 max-w-xl mx-auto mt-2">
-            Every category has verified availability rules, base pricing starting points, and distinct security measures.
+          <p className="text-sm text-slate-600 mt-1">
+            Browse residential driveways, corporate basements, commercial towers, and public lots.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {PARKING_CATEGORIES.map((cat) => (
-            <div
+            <button
               key={cat.id}
+              type="button"
               onClick={() => changeMode("rent_it")}
-              className="bg-white rounded-3xl p-6 border border-slate-200 shadow-premium hover:shadow-premium-lg hover:border-parkit-sky transition duration-300 cursor-pointer group flex flex-col justify-between"
+              className="text-left bg-white rounded-xl p-5 border border-slate-200 hover:border-slate-300 transition-colors duration-150 cursor-pointer flex flex-col justify-between group"
             >
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-parkit-royal flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-parkit-royal group-hover:text-white transition-all">
-                  <Building2 className="w-6 h-6" />
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <Building2 className="w-5 h-5 text-slate-700" strokeWidth={1.75} />
+                  <span className="text-xs font-semibold text-blue-700">
+                    From ₹{cat.baseHourlyPrice}/hr
+                  </span>
                 </div>
-                <h3 className="text-lg font-black text-parkit-dark group-hover:text-parkit-royal transition-colors">
+                <h3 className="text-sm font-semibold text-slate-900 group-hover:text-blue-700 transition-colors duration-150">
                   {cat.name}
                 </h3>
-                <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
                   {cat.description}
                 </p>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 mt-4 flex items-center justify-between">
-                <span className="text-xs font-black text-parkit-royal">
-                  Base ~₹{cat.baseHourlyPrice}/hr
-                </span>
-                <span className="text-xs font-bold text-slate-400 group-hover:text-parkit-sky transition flex items-center gap-1">
-                  View Spots <ArrowRight className="w-3.5 h-3.5" />
-                </span>
+              <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-xs font-medium text-slate-500 group-hover:text-slate-900">
+                <span>Browse category</span>
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </div>
-            </div>
+            </button>
           ))}
         </div>
       </section>
 
-      {/* 3. HOW PARKIT WORKS */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 bg-white border-y border-slate-200/80">
+      {/* 3. HOW IT WORKS */}
+      <section className="py-14 px-4 sm:px-6 lg:px-8 bg-white border-y border-slate-200">
         <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-14">
-            <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
-              Simple 3-Step Process
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-parkit-dark mt-2 tracking-tight">
+          <div className="mb-10">
+            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
               How PARKIT Works
             </h2>
+            <p className="text-sm text-slate-600 mt-1">
+              Built for both drivers looking for guaranteed parking and hosts monetizing unused bays.
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10 lg:gap-14">
             {/* For Drivers */}
-            <div className="p-8 rounded-3xl bg-slate-50 border border-slate-200 space-y-6">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 rounded-2xl bg-parkit-royal text-white flex items-center justify-center font-black">
-                  <Car className="w-5 h-5" />
-                </div>
-                <h3 className="text-xl font-black text-parkit-dark">For Drivers (Rent It)</h3>
+            <div>
+              <div className="flex items-center gap-2 pb-4 border-b border-slate-200">
+                <Car className="w-5 h-5 text-blue-700" strokeWidth={1.75} />
+                <h3 className="text-lg font-semibold text-slate-900">For Drivers</h3>
               </div>
 
-              <div className="space-y-4">
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-parkit-sky text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">
+              <div className="divide-y divide-slate-200">
+                <div className="py-4 flex items-start gap-3.5">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
                     1
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">Search Smart Location</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Select your city or use live GPS. Our smart discovery engine instantly scans your surrounding area to find the nearest available space.
+                    <h4 className="text-sm font-semibold text-slate-900">Search by city, landmark, or PIN</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Enter any location across India or detect your current position to inspect verified spaces nearby.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-parkit-sky text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">
+                <div className="py-4 flex items-start gap-3.5">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
                     2
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">Pre-Booking Chat with Owner</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Confirm vehicle clearances, gate numbers, and entry protocols before paying a single rupee.
+                    <h4 className="text-sm font-semibold text-slate-900">Confirm clearance with the host</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Message or call the space owner directly to confirm vehicle size and entry instructions before booking.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-parkit-sky text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">
+                <div className="py-4 flex items-start gap-3.5">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
                     3
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">Instant Gate Pass & Park</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Receive your 4-digit PIN code and digital QR pass. Show it to gate security for zero-friction access.
+                    <h4 className="text-sm font-semibold text-slate-900">Arrive with your gate pass</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Receive an instant 4-digit gate verification PIN and booking receipt in your account.
                     </p>
                   </div>
                 </div>
@@ -324,47 +269,45 @@ export default function LandingPage() {
             </div>
 
             {/* For Space Owners */}
-            <div className="p-8 rounded-3xl bg-slate-50 border border-slate-200 space-y-6">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-black">
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <h3 className="text-xl font-black text-parkit-dark">For Space Owners (Give to Rent)</h3>
+            <div>
+              <div className="flex items-center gap-2 pb-4 border-b border-slate-200">
+                <Building2 className="w-5 h-5 text-emerald-700" strokeWidth={1.75} />
+                <h3 className="text-lg font-semibold text-slate-900">For Space Owners</h3>
               </div>
 
-              <div className="space-y-4">
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">
+              <div className="divide-y divide-slate-200">
+                <div className="py-4 flex items-start gap-3.5">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
                     1
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">List Your Idle Parking Bay</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Input your address, upload images, specify vehicle sizes, and toggle amenities like EV chargers or CCTV.
+                    <h4 className="text-sm font-semibold text-slate-900">Publish your unused bay</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Pin your entrance on the map, add vehicle clearances, and specify security or EV amenities.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">
+                <div className="py-4 flex items-start gap-3.5">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
                     2
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">AI Suggested Price & Calendar</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Our dynamic pricing engine factors in your category, locality, and peak demand to recommend maximum earnings.
+                    <h4 className="text-sm font-semibold text-slate-900">Set rates and availability</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Use hourly pricing recommendations based on locality and block specific dates whenever you need the bay.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">
+                <div className="py-4 flex items-start gap-3.5">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
                     3
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="text-sm font-bold text-parkit-dark">Automatic 88% Direct Payouts</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Earnings are transferred directly to your bank account after guest check-in without hassle.
+                    <h4 className="text-sm font-semibold text-slate-900">Track bookings and payouts</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Keep 88% of booking revenue with automated tracking across your active spaces.
                     </p>
                   </div>
                 </div>
@@ -374,99 +317,89 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* 4. VALUE COMPARISON / BENEFITS */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
-          <div className="space-y-6">
-            <span className="text-xs font-bold text-parkit-royal uppercase tracking-wider bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
-              Why Choose PARKIT?
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-parkit-dark tracking-tight">
-              Eliminating Mumbai's Parking Anxiety
+      {/* 4. BENEFITS & HOST CTA */}
+      <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              Predictable parking without circling the block.
             </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Drivers in Mumbai spend an average of 24 minutes searching for parking near corporate hubs, malls, and hospitals. PARKIT transforms idle residential driveways and office bays into a seamless urban grid.
+            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+              Reserve off-street bays in residential societies, office complexes, and commercial hubs at transparent hourly rates.
             </p>
 
-            <div className="space-y-3 pt-2">
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                <span className="text-xs font-bold text-slate-700">
-                  Guaranteed reserved bay with zero chance of parking towing or traffic fines
+            <div className="mt-6 divide-y divide-slate-200 border-y border-slate-200">
+              <div className="py-3.5 flex items-center gap-3">
+                <Check className="w-4 h-4 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                <span className="text-xs sm:text-sm text-slate-700">
+                  Reserved off-street bays with verified access windows
                 </span>
               </div>
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                <span className="text-xs font-bold text-slate-700">
-                  Save up to 40% compared to luxury valet parking charges in South Mumbai & BKC
+              <div className="py-3.5 flex items-center gap-3">
+                <Check className="w-4 h-4 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                <span className="text-xs sm:text-sm text-slate-700">
+                  Transparent hourly, daily, and monthly rates in INR
                 </span>
               </div>
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                <span className="text-xs font-bold text-slate-700">
-                  24/7 security guard integration and digital QR gate verification
+              <div className="py-3.5 flex items-center gap-3">
+                <Check className="w-4 h-4 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                <span className="text-xs sm:text-sm text-slate-700">
+                  Direct host communication and instant gate verification PIN
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Interactive Earning Highlight Card */}
-          <div className="bg-gradient-to-br from-emerald-800 to-teal-900 text-white rounded-3xl p-8 sm:p-10 shadow-2xl relative overflow-hidden">
-            <div className="relative z-10 space-y-5">
-              <span className="px-3 py-1 rounded-full bg-white/10 text-emerald-200 text-xs font-bold uppercase tracking-wider border border-white/20">
-                Host Revenue Potential
-              </span>
-              <h3 className="text-3xl sm:text-4xl font-black tracking-tight">
-                Turn That Empty Bay Into Up to ₹25,000 / Month
-              </h3>
-              <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">
-                Whether you have an empty society visitor slot during office hours, or an office space open on weekends, monetize it safely with verified community drivers.
-              </p>
+          {/* Host CTA Box */}
+          <div className="bg-slate-900 text-white rounded-xl p-8 border border-slate-800">
+            <h3 className="text-2xl font-bold tracking-tight">
+              Earn up to ₹25,000/month from your empty bay.
+            </h3>
+            <p className="text-sm text-slate-300 mt-2.5 leading-relaxed">
+              List a residential parking slot during work hours or an office space on weekends with full control over access and schedule.
+            </p>
 
-              <div className="pt-4">
-                <button
-                  onClick={() => changeMode("give_to_rent")}
-                  className="px-6 py-3.5 bg-white text-emerald-900 font-extrabold text-sm rounded-xl shadow-lg hover:bg-emerald-50 transition active:scale-95"
-                >
-                  Start Listing Free →
-                </button>
-              </div>
+            <div className="mt-6">
+              <button
+                type="button"
+                onClick={() => changeMode("give_to_rent")}
+                className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
+              >
+                <span>Start Listing</span>
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+              </button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 5. INTERACTIVE FAQ */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto">
-        <div className="text-center mb-10">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-            Got Questions?
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-black text-parkit-dark mt-1 tracking-tight">
+      {/* 5. FAQ */}
+      <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto">
+        <div className="mb-8">
+          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
             Frequently Asked Questions
           </h2>
         </div>
 
-        <div className="space-y-3">
+        <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
           {FAQ_ITEMS.map((faq, idx) => (
-            <div
-              key={idx}
-              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm transition"
-            >
+            <div key={idx}>
               <button
+                type="button"
                 onClick={() => setOpenFaq(openFaq === idx ? -1 : idx)}
-                className="w-full text-left p-5 text-sm font-bold text-parkit-dark flex items-center justify-between gap-4"
+                className="w-full text-left px-5 py-4 text-sm font-medium text-slate-900 flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer"
               >
                 <span>{faq.q}</span>
                 <ChevronDown
-                  className={`w-4 h-4 text-slate-400 transition-transform ${
-                    openFaq === idx ? "rotate-180 text-parkit-royal" : ""
+                  className={`w-4 h-4 text-slate-500 flex-shrink-0 transition-transform duration-150 ${
+                    openFaq === idx ? "rotate-180 text-slate-900" : ""
                   }`}
+                  strokeWidth={1.75}
                 />
               </button>
 
               {openFaq === idx && (
-                <div className="px-5 pb-5 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+                <div className="px-5 pb-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
                   {faq.a}
                 </div>
               )}

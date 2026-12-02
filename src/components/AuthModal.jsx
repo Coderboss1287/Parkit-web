@@ -219,71 +219,59 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.98, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden my-auto max-h-[94vh] flex flex-col"
+          exit={{ opacity: 0, scale: 0.98, y: 12 }}
+          className="relative w-full max-w-md bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden my-auto max-h-[94vh] flex flex-col"
         >
-          {/* Top Banner */}
-          <div className="bg-gradient-to-r from-parkit-royal to-parkit-sky px-5 sm:px-6 py-4 text-white flex-shrink-0">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-white/10 p-1 flex items-center justify-center">
-                  <ParkitLogo className="w-full h-full object-contain" />
-                </div>
-                <span className="font-extrabold text-lg tracking-tight">PARKIT</span>
+          {/* Top Header */}
+          <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-slate-900 p-1.5 flex items-center justify-center">
+                <ParkitLogo className="w-full h-full object-contain" />
               </div>
-              {user ? (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition"
-                  aria-label="Close modal"
-                >
-                  <X className="w-4 h-4 text-white" />
-                </button>
-              ) : (
-                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-[10px] font-bold uppercase tracking-wider text-cyan-100">
-                  Account Required
-                </span>
-              )}
+              <span className="font-semibold text-base tracking-tight text-slate-900">PARKIT</span>
             </div>
-            <p className="text-xs text-cyan-100 mt-1.5 flex items-center gap-1.5 font-medium">
-              <ShieldCheck className="w-3.5 h-3.5 text-parkit-green" />
-              <span>Verified Account Authentication</span>
-            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors duration-150 cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
+            </button>
           </div>
 
-          <div className="p-5 sm:p-6 overflow-y-auto">
+          <div className="p-6 overflow-y-auto">
             {/* Header Titles */}
-            <div className="mb-4 text-center">
-              <h2 className="text-xl sm:text-2xl font-black text-parkit-dark tracking-tight">
+            <div className="mb-5">
+              <h2 className="text-xl font-semibold text-slate-900 tracking-tight">
                 {authMode === "forgot"
-                  ? "Reset Your Password"
+                  ? "Reset Password"
                   : authMode === "recovery"
-                  ? "Update Password"
-                  : authMode === "signup"
-                  ? "Create Your Account"
-                  : "Welcome to PARKIT"}
+                    ? "Update Password"
+                    : authMode === "signup"
+                      ? "Create an account"
+                      : "Sign in to PARKIT"}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                {authMode === "signup" && "New users must sign up before logging in"}
-                {authMode === "login" && "Enter your registered email and password to log in"}
-                {authMode === "forgot" && "Enter your registered email to receive a password reset link"}
-                {authMode === "recovery" && "Choose a strong new password to secure your account"}
+              <p className="text-xs text-slate-500 mt-1">
+                {authMode === "signup" && "Create a PARKIT account to book or list parking across India."}
+                {authMode === "login" && "Enter your email and password to continue."}
+                {authMode === "forgot" && "Enter your email address to receive a password reset link."}
+                {authMode === "recovery" && "Choose a new password for your account."}
               </p>
             </div>
 
             {/* Verification Required Banner */}
             {showVerificationBanner && (
-              <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-xs text-amber-900 animate-fade-in shadow-sm">
-                <Mail className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3 text-xs text-amber-900">
+                <Mail className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
                 <div className="flex-1 leading-relaxed">
-                  <p className="font-bold text-sm text-amber-950">Registration successful. Please verify your email.</p>
+                  <p className="font-semibold text-sm text-amber-950">Please verify your email address.</p>
                   <p className="mt-1 text-amber-800">
-                    A confirmation link has been dispatched to <strong>{formData.email}</strong>. Please check your inbox (and spam folder) and click the link to activate your account.
+                    A confirmation link was sent to <strong>{formData.email}</strong>. Open the link in your inbox to activate your account.
                   </p>
                   <button
                     type="button"
@@ -291,20 +279,20 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       setAuthMode("login");
                       setShowVerificationBanner(false);
                     }}
-                    className="mt-2.5 inline-flex items-center gap-1 font-bold text-parkit-royal hover:underline"
+                    className="mt-2 inline-flex items-center gap-1 font-medium text-blue-700 hover:underline cursor-pointer"
                   >
-                    Proceed to Login →
+                    Back to Sign In →
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Error Banner with helpful action link */}
+            {/* Error Banner */}
             {errorMessage && (
-              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-700 animate-fade-in">
-                <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
+              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-2.5 text-xs text-rose-700">
+                <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
                 <div className="flex-1 leading-relaxed">
-                  <span className="font-semibold">{errorMessage}</span>
+                  <span className="font-medium">{errorMessage}</span>
                   {errorMessage.includes("Account not found") && (
                     <button
                       type="button"
@@ -312,9 +300,9 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                         setAuthMode("signup");
                         setErrorMessage("");
                       }}
-                      className="block mt-1 font-bold text-parkit-royal hover:underline"
+                      className="block mt-1 font-medium text-blue-700 hover:underline cursor-pointer"
                     >
-                      Click here to sign up for a new account →
+                      Create a new account →
                     </button>
                   )}
                   {errorMessage.includes("already registered") && (
@@ -324,9 +312,9 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                         setAuthMode("login");
                         setErrorMessage("");
                       }}
-                      className="block mt-1 font-bold text-parkit-royal hover:underline"
+                      className="block mt-1 font-medium text-blue-700 hover:underline cursor-pointer"
                     >
-                      Click here to log in instead →
+                      Sign in instead →
                     </button>
                   )}
                 </div>
@@ -335,19 +323,19 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
 
             {/* Success Banner */}
             {successMessage && !showVerificationBanner && (
-              <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2.5 text-xs text-emerald-800 animate-fade-in">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span className="font-semibold">{successMessage}</span>
+              <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-xs text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                <span className="font-medium">{successMessage}</span>
               </div>
             )}
 
             {/* Forgot Password Success State */}
             {showForgotSuccess ? (
-              <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-2xl text-center text-emerald-900 text-sm space-y-2">
-                <ShieldCheck className="w-10 h-10 text-emerald-600 mx-auto" />
-                <p className="font-black text-base">Check Your Inbox</p>
-                <p className="text-xs text-emerald-700">
-                  Password reset instructions have been sent to <strong>{formData.email}</strong>. Click the link in that email to create a new password.
+              <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-lg text-center text-emerald-900 text-sm space-y-2">
+                <ShieldCheck className="w-8 h-8 text-emerald-700 mx-auto" strokeWidth={1.75} />
+                <p className="font-semibold text-base">Check your email</p>
+                <p className="text-xs text-emerald-800">
+                  Reset instructions were sent to <strong>{formData.email}</strong>.
                 </p>
                 <button
                   type="button"
@@ -355,9 +343,9 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                     setShowForgotSuccess(false);
                     setAuthMode("login");
                   }}
-                  className="mt-3 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
+                  className="mt-3 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
                 >
-                  Return to Login
+                  Back to Sign In
                 </button>
               </div>
             ) : (
@@ -365,32 +353,30 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 {/* ROLE SELECTOR (Sign Up only) */}
                 {authMode === "signup" && (
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      I want to <span className="text-rose-500">*</span>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      Account Type <span className="text-rose-500">*</span>
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {/* Driver Option */}
                       <button
                         type="button"
                         onClick={() => setRole("driver")}
-                        className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2.5 ${
-                          role === "driver"
-                            ? "border-parkit-royal bg-blue-50/70 ring-2 ring-parkit-royal/20"
-                            : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
-                        }`}
+                        className={`p-2.5 rounded-lg border text-left transition-colors duration-150 flex items-start gap-2.5 cursor-pointer ${role === "driver"
+                            ? "border-blue-700 bg-blue-50/50"
+                            : "border-slate-300 hover:bg-slate-50 bg-white"
+                          }`}
                       >
                         <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                            role === "driver"
-                              ? "bg-parkit-royal text-white"
-                              : "bg-slate-200 text-slate-600"
-                          }`}
+                          className={`w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0 ${role === "driver"
+                              ? "bg-blue-700 text-white"
+                              : "bg-slate-100 text-slate-600"
+                            }`}
                         >
-                          <Car className="w-4 h-4" />
+                          <Car className="w-4 h-4" strokeWidth={1.75} />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-extrabold text-slate-900 leading-tight">Driver / Renter</p>
-                          <p className="text-[10px] text-slate-500 truncate mt-0.5">Find & rent parking</p>
+                          <p className="text-xs font-semibold text-slate-900 leading-tight">Driver</p>
+                          <p className="text-[11px] text-slate-500 truncate mt-0.5">Find &amp; book spots</p>
                         </div>
                       </button>
 
@@ -398,24 +384,22 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       <button
                         type="button"
                         onClick={() => setRole("owner")}
-                        className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2.5 ${
-                          role === "owner"
-                            ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-600/20"
-                            : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
-                        }`}
+                        className={`p-2.5 rounded-lg border text-left transition-colors duration-150 flex items-start gap-2.5 cursor-pointer ${role === "owner"
+                            ? "border-emerald-700 bg-emerald-50/50"
+                            : "border-slate-300 hover:bg-slate-50 bg-white"
+                          }`}
                       >
                         <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                            role === "owner"
-                              ? "bg-emerald-600 text-white"
-                              : "bg-slate-200 text-slate-600"
-                          }`}
+                          className={`w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0 ${role === "owner"
+                              ? "bg-emerald-700 text-white"
+                              : "bg-slate-100 text-slate-600"
+                            }`}
                         >
-                          <Building2 className="w-4 h-4" />
+                          <Building2 className="w-4 h-4" strokeWidth={1.75} />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-extrabold text-slate-900 leading-tight">Space Owner</p>
-                          <p className="text-[10px] text-slate-500 truncate mt-0.5">List & monetize space</p>
+                          <p className="text-xs font-semibold text-slate-900 leading-tight">Host</p>
+                          <p className="text-[11px] text-slate-500 truncate mt-0.5">List parking space</p>
                         </div>
                       </button>
                     </div>
@@ -425,11 +409,11 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 {/* 1. Full Name (Sign Up only) */}
                 {authMode === "signup" && (
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
                       Full Name <span className="text-rose-500">*</span>
                     </label>
                     <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                       <input
                         type="text"
                         required
@@ -440,21 +424,21 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                           setFormData({ ...formData, name: e.target.value });
                           if (errorMessage) setErrorMessage("");
                         }}
-                        placeholder="e.g. Dhruv Sawangikar"
-                        className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition disabled:opacity-60"
+                        placeholder="Full name"
+                        className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150 disabled:opacity-60"
                       />
                     </div>
                   </div>
                 )}
 
-                {/* 2. Email Address (Sign Up, Login, Forgot) */}
+                {/* 2. Email Address */}
                 {authMode !== "recovery" && (
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
                       Email Address <span className="text-rose-500">*</span>
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                       <input
                         type="email"
                         required
@@ -465,8 +449,8 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                           setFormData({ ...formData, email: e.target.value });
                           if (errorMessage) setErrorMessage("");
                         }}
-                        placeholder="dhruvsawangikar1287@gmail.com"
-                        className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition disabled:opacity-60"
+                        placeholder="you@example.com"
+                        className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150 disabled:opacity-60"
                       />
                     </div>
                   </div>
@@ -475,11 +459,11 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 {/* 3. Mobile Number (Sign Up only) */}
                 {authMode === "signup" && (
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Mobile Number <span className="text-slate-400 font-normal lowercase">(optional)</span>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Mobile Number <span className="text-slate-400 font-normal">(optional)</span>
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                       <input
                         type="tel"
                         maxLength={20}
@@ -489,8 +473,8 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                           setFormData({ ...formData, phone: e.target.value });
                           if (errorMessage) setErrorMessage("");
                         }}
-                        placeholder="8169312023"
-                        className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition disabled:opacity-60"
+                        placeholder="+91 98765 43210"
+                        className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150 disabled:opacity-60"
                       />
                     </div>
                   </div>
@@ -500,7 +484,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 {authMode !== "forgot" && (
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                      <label className="text-xs font-medium text-slate-700">
                         {authMode === "recovery" ? "New Password" : "Password"}{" "}
                         <span className="text-rose-500">*</span>
                       </label>
@@ -511,14 +495,14 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                             setAuthMode("forgot");
                             setErrorMessage("");
                           }}
-                          className="text-[11px] text-parkit-royal hover:underline font-semibold"
+                          className="text-xs text-blue-700 hover:underline font-medium cursor-pointer"
                         >
-                          Forgot Password?
+                          Forgot password?
                         </button>
                       )}
                     </div>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                       <input
                         type={showPassword ? "text" : "password"}
                         required
@@ -530,16 +514,16 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                           setFormData({ ...formData, password: e.target.value });
                           if (errorMessage) setErrorMessage("");
                         }}
-                        placeholder="•••••••• (min 6 characters)"
-                        className="w-full pl-10 pr-11 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-parkit-sky focus:bg-white transition disabled:opacity-60"
+                        placeholder="Min 6 characters"
+                        className="w-full pl-9 pr-10 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150 disabled:opacity-60"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
                         aria-label={showPassword ? "Hide password" : "Show password"}
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                       </button>
                     </div>
                   </div>
@@ -549,23 +533,23 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 {(authMode === "signup" || authMode === "recovery") && (
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                      <label className="text-xs font-medium text-slate-700">
                         Confirm {authMode === "recovery" ? "New Password" : "Password"}{" "}
                         <span className="text-rose-500">*</span>
                       </label>
                       {passwordsMatch && (
-                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Match
+                        <span className="text-[11px] font-medium text-emerald-700 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> Match
                         </span>
                       )}
                       {passwordsDiffer && (
-                        <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200 flex items-center gap-1">
-                          <AlertCircle className="w-3 h-3 text-rose-600" /> Mismatch
+                        <span className="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5" strokeWidth={1.75} /> Mismatch
                         </span>
                       )}
                     </div>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                       <input
                         type={showConfirmPassword ? "text" : "password"}
                         required
@@ -578,21 +562,20 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                           if (errorMessage) setErrorMessage("");
                         }}
                         placeholder="Re-enter password"
-                        className={`w-full pl-10 pr-11 py-2.5 bg-slate-50 border rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:bg-white transition disabled:opacity-60 ${
-                          passwordsDiffer
-                            ? "border-rose-300 focus:ring-rose-400"
+                        className={`w-full pl-9 pr-10 py-2 bg-white border rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 transition-colors duration-150 disabled:opacity-60 ${passwordsDiffer
+                            ? "border-rose-300 focus:ring-rose-200"
                             : passwordsMatch
-                            ? "border-emerald-300 focus:ring-emerald-400"
-                            : "border-slate-200 focus:ring-parkit-sky"
-                        }`}
+                              ? "border-emerald-300 focus:ring-emerald-200"
+                              : "border-slate-300 focus:ring-blue-600/20 focus:border-blue-700"
+                          }`}
                       />
                       <button
                         type="button"
                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
                         aria-label={showConfirmPassword ? "Hide password" : "Show password"}
                       >
-                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showConfirmPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                       </button>
                     </div>
                   </div>
@@ -602,24 +585,24 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3 bg-gradient-to-r from-parkit-royal to-parkit-sky hover:from-[#064294] hover:to-[#2298d4] text-white font-bold rounded-xl shadow-glow-royal transition active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60 mt-2 text-xs sm:text-sm"
+                  className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-medium rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 disabled:opacity-60 mt-2 text-sm cursor-pointer"
                 >
                   {isSubmitting ? (
                     <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                   ) : null}
-                  {authMode === "signup" && "Create Free Account"}
-                  {authMode === "login" && "Login to Account"}
+                  {authMode === "signup" && "Create Account"}
+                  {authMode === "login" && "Sign In"}
                   {authMode === "forgot" && "Send Reset Link"}
-                  {authMode === "recovery" && "Update Password & Sign In"}
-                  {!isSubmitting && <ArrowRight className="w-4 h-4 ml-0.5" />}
+                  {authMode === "recovery" && "Update Password"}
+                  {!isSubmitting && <ArrowRight className="w-4 h-4" strokeWidth={1.75} />}
                 </button>
 
-                {/* Social Sign-In: Continue with Google (for signup and login) */}
+                {/* Social Sign-In: Continue with Google */}
                 {(authMode === "signup" || authMode === "login") && (
                   <div className="pt-2">
                     <div className="relative flex items-center justify-center my-3">
                       <div className="border-t border-slate-200 w-full" />
-                      <span className="bg-white px-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase relative">
+                      <span className="bg-white px-3 text-xs font-medium text-slate-400 relative">
                         or
                       </span>
                     </div>
@@ -628,9 +611,8 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       type="button"
                       disabled={isGoogleSubmitting}
                       onClick={handleGoogleSignIn}
-                      className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-slate-700 flex items-center justify-center gap-2.5 transition shadow-sm active:scale-[0.99] disabled:opacity-60"
+                      className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 flex items-center justify-center gap-2.5 transition-colors duration-150 disabled:opacity-60 cursor-pointer"
                     >
-                      {/* Google Multi-Color SVG Icon */}
                       <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
                         <path
                           fill="#4285F4"
@@ -650,7 +632,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                         />
                       </svg>
                       <span>
-                        {isGoogleSubmitting ? "Connecting to Google..." : "Continue with Google"}
+                        {isGoogleSubmitting ? "Connecting..." : "Continue with Google"}
                       </span>
                     </button>
                   </div>
@@ -659,7 +641,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
             )}
 
             {/* Toggle Modes Footer */}
-            <div className="mt-4 pt-3 border-t border-slate-100 text-center text-xs text-slate-500">
+            <div className="mt-4 pt-3 border-t border-slate-200 text-center text-xs text-slate-600">
               {authMode === "signup" && (
                 <p>
                   Already have an account?{" "}
@@ -671,15 +653,15 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       setSuccessMessage("");
                       setShowVerificationBanner(false);
                     }}
-                    className="text-parkit-royal font-bold hover:underline"
+                    className="text-blue-700 font-medium hover:underline cursor-pointer"
                   >
-                    Log in here
+                    Sign in
                   </button>
                 </p>
               )}
               {authMode === "login" && (
                 <p>
-                  Don't have an account?{" "}
+                  Don&apos;t have an account?{" "}
                   <button
                     type="button"
                     onClick={() => {
@@ -688,9 +670,9 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       setSuccessMessage("");
                       setShowVerificationBanner(false);
                     }}
-                    className="text-parkit-royal font-bold hover:underline ml-1"
+                    className="text-blue-700 font-medium hover:underline ml-1 cursor-pointer"
                   >
-                    Sign Up Free
+                    Create account
                   </button>
                 </p>
               )}
@@ -704,9 +686,9 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                       setErrorMessage("");
                       setSuccessMessage("");
                     }}
-                    className="text-parkit-royal font-bold hover:underline"
+                    className="text-blue-700 font-medium hover:underline cursor-pointer"
                   >
-                    Back to Login
+                    Back to Sign In
                   </button>
                 </p>
               )}
@@ -714,10 +696,10 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
 
             {/* Supabase Status Note if not configured */}
             {!isSupabaseConfigured && (
-              <div className="mt-3 p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2 text-[11px] text-slate-500">
-                <Info className="w-3.5 h-3.5 text-parkit-sky flex-shrink-0" />
+              <div className="mt-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2 text-xs text-slate-500">
+                <Info className="w-4 h-4 text-slate-500 flex-shrink-0" strokeWidth={1.75} />
                 <span className="truncate">
-                  Add <code>VITE_SUPABASE_URL</code> & <code>VITE_SUPABASE_ANON_KEY</code> to enable live cloud sync.
+                  Configure Supabase keys for live sync.
                 </span>
               </div>
             )}

@@ -396,7 +396,7 @@ class AtlasMapsClient {
             city: item.city,
             state: item.state,
             country: item.country,
-            source: "OpenStreetMap"
+            source: "Location Directory"
           }));
         }
       } catch { }
@@ -436,7 +436,7 @@ class AtlasMapsClient {
           city: addr.city || addr.town || addr.suburb || addr.district,
           state: addr.state,
           country: addr.country,
-          source: "Direct OpenStreetMap Adapter"
+          source: "Location Directory"
         };
       });
 
@@ -521,7 +521,7 @@ class AtlasMapsClient {
               postcode: formatted.postcode,
               lat: Number(lat.toFixed(6)),
               lng: Number(lng.toFixed(6)),
-              source: "Photon India"
+              source: "Location Directory"
             };
           })
           .filter(Boolean);
@@ -568,7 +568,7 @@ class AtlasMapsClient {
               postcode: formatted.postcode,
               lat: Number(lat.toFixed(6)),
               lng: Number(lng.toFixed(6)),
-              source: "OpenStreetMap Nominatim"
+              source: "Location Directory"
             };
           })
           .filter(Boolean);
@@ -715,7 +715,7 @@ class AtlasMapsClient {
       city: "Mumbai",
       state: "Maharashtra",
       country: "India",
-      source: "Default Hub Fallback"
+      source: "Default Hub"
     };
   }
 
@@ -767,7 +767,7 @@ class AtlasMapsClient {
             state: "",
             lat: data.latitude,
             lng: data.longitude,
-            source: "OpenStreetMap"
+            source: "Location Details"
           };
           try {
             localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), data: result }));
@@ -805,7 +805,7 @@ class AtlasMapsClient {
         postcode: formatted.postcode,
         lat: parseFloat(item.lat || latNum),
         lng: parseFloat(item.lon || lngNum),
-        source: "OpenStreetMap"
+        source: "Location Details"
       };
 
       try {
@@ -823,7 +823,7 @@ class AtlasMapsClient {
         postcode: "",
         lat: latNum,
         lng: lngNum,
-        source: "Local Fallback"
+        source: "Location Coordinates"
       };
     }
   }
@@ -861,7 +861,7 @@ class AtlasMapsClient {
             profile: data.profile,
             leafletCoords: leafletCoords.length > 0 ? leafletCoords : [[startLat, startLng], [endLat, endLng]],
             steps: data.steps || [],
-            provider: data.provider || "OpenStreetMap"
+            provider: data.provider || "PARKIT Navigation"
           };
         }
       } catch { }
@@ -919,7 +919,7 @@ class AtlasMapsClient {
             profile: safeProfile,
             leafletCoords: leafletCoords.length > 0 ? leafletCoords : [[startLat, startLng], [endLat, endLng]],
             steps,
-            provider: "Direct Project OSRM Engine"
+            provider: "PARKIT Navigation"
           };
         }
       }
@@ -947,7 +947,7 @@ class AtlasMapsClient {
           name: "Direct Corridor"
         }
       ],
-      provider: "Local Kinematic Haversine Fallback"
+      provider: "Direct Corridor Estimate"
     };
   }
 
@@ -978,7 +978,7 @@ class AtlasMapsClient {
               name: sanitizeText(p.name || "POI", { maxLength: 100 })
             })),
             count: data.count || 0,
-            provider: data.provider || "OpenStreetMap"
+            provider: data.provider || "PARKIT Directory"
           };
         }
       } catch { }
