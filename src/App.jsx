@@ -86,11 +86,11 @@ function AppContent() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7FAFC] text-parkit-dark relative selection:bg-parkit-sky selection:text-white">
-      {/* 1. Cinematic Logo Reveal on website open */}
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] relative selection:bg-[#1D4ED8] selection:text-white">
+      {/* 1. Initial Brand Splash Reveal */}
       {!hasCompletedIntro && <CinematicIntro onComplete={handleCompleteIntro} />}
 
-      {/* 2. Animated SVG Wave Path Transition inspired by reference video */}
+      {/* 2. Mode Transition Overlay */}
       <SvgPathTransition isActive={isTransitioning} />
 
       {/* 3. Global Navbar (shown on all pages except full-screen purpose select) */}

@@ -482,7 +482,7 @@ export default function RentItDashboard() {
   const renderEmptyState = (compact = false) => {
     if (isBusySearching) {
       return (
-        <div className={`${compact ? "p-4 shadow-md" : "p-8"} text-center bg-white rounded-xl border border-slate-200`}>
+        <div className={`${compact ? "p-4" : "p-8"} text-center bg-white rounded-xl border border-slate-200`}>
           <Loader2 className="w-5 h-5 text-blue-700 mx-auto mb-2 animate-spin" strokeWidth={1.75} />
           <p className="text-sm font-semibold text-slate-900">
             Searching parking within {searchRadiusKm} km of {activeLocationLabel}...
@@ -495,7 +495,7 @@ export default function RentItDashboard() {
     }
 
     return (
-      <div className={`${compact ? "p-4 shadow-md" : "p-8"} text-center bg-white rounded-xl border border-slate-200`}>
+      <div className={`${compact ? "p-4" : "p-8"} text-center bg-white rounded-xl border border-slate-200`}>
         {!compact && <Car className="w-8 h-8 text-slate-300 mx-auto mb-2" strokeWidth={1.75} />}
         <p className="text-sm font-semibold text-slate-900">
           No parking spots listed within {searchRadiusKm} km of {activeLocationLabel} yet.
@@ -533,7 +533,7 @@ export default function RentItDashboard() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-                Find and reserve verified parking across India.
+                Find and reserve verified parking across India
               </h1>
               <p className="text-sm text-slate-600 mt-0.5">
                 Search real-time availability from local hosts and public parking lots.
@@ -669,7 +669,7 @@ export default function RentItDashboard() {
 
             {/* Pan-India Autocomplete Suggestions Dropdown */}
             {showAtlasDropdown && (atlasResults.length > 0 || locationSearchError) && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden divide-y divide-slate-200 max-h-64 overflow-y-auto">
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden divide-y divide-slate-200 max-h-64 overflow-y-auto">
                 <div className="px-3.5 py-1.5 bg-slate-50 text-[11px] font-medium text-slate-500 flex items-center justify-between">
                   <span>Location Suggestions</span>
                   <button
@@ -840,71 +840,59 @@ export default function RentItDashboard() {
                 Amenities:
               </span>
 
-              <label
-                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+              <button
+                type="button"
+                onClick={() => setFilterCoveredOnly(!filterCoveredOnly)}
+                aria-pressed={filterCoveredOnly}
+                className={`px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterCoveredOnly
                     ? "bg-blue-50 border-blue-700 text-blue-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={filterCoveredOnly}
-                  onChange={() => setFilterCoveredOnly(!filterCoveredOnly)}
-                  className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                />
-                <span>Covered Canopy</span>
-              </label>
+                Covered Canopy
+              </button>
 
-              <label
-                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+              <button
+                type="button"
+                onClick={() => setFilterEVOnly(!filterEVOnly)}
+                aria-pressed={filterEVOnly}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterEVOnly
                     ? "bg-blue-50 border-blue-700 text-blue-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={filterEVOnly}
-                  onChange={() => setFilterEVOnly(!filterEVOnly)}
-                  className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                />
-                <Zap className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.75} />
+                <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>EV Charging</span>
-              </label>
+              </button>
 
-              <label
-                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+              <button
+                type="button"
+                onClick={() => setFilterSecurityOnly(!filterSecurityOnly)}
+                aria-pressed={filterSecurityOnly}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterSecurityOnly
                     ? "bg-blue-50 border-blue-700 text-blue-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={filterSecurityOnly}
-                  onChange={() => setFilterSecurityOnly(!filterSecurityOnly)}
-                  className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                />
-                <Shield className="w-3.5 h-3.5 text-slate-600" strokeWidth={1.75} />
+                <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>24/7 Security</span>
-              </label>
+              </button>
 
-              <label
-                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+              <button
+                type="button"
+                onClick={() => setFilterAvailableOnly(!filterAvailableOnly)}
+                aria-pressed={filterAvailableOnly}
+                className={`px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                   filterAvailableOnly
                     ? "bg-emerald-50 border-emerald-700 text-emerald-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={filterAvailableOnly}
-                  onChange={() => setFilterAvailableOnly(!filterAvailableOnly)}
-                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                />
-                <span>Available Only</span>
-              </label>
+                Available Only
+              </button>
             </div>
 
             {/* Radius Selector + Max Budget Slider */}
@@ -957,9 +945,9 @@ export default function RentItDashboard() {
         {/* View Mode Dispatcher */}
         {viewMode === "split" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left: Listings Cards Column (5 Cols) */}
-            <div className="lg:col-span-5 space-y-4 max-h-[800px] overflow-y-auto pr-1">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-600 gap-2">
+            {/* Left: Listings Sidebar Column (5 Cols) */}
+            <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 max-h-[750px] overflow-y-auto">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs font-medium text-slate-600 gap-2 sticky top-0 z-10 bg-white">
                 <span>
                   Showing {filteredListings.length}{" "}
                   {spotSourceFilter === "official"
@@ -977,11 +965,14 @@ export default function RentItDashboard() {
               </div>
 
               {filteredListings.length === 0 ? (
-                renderEmptyState(false)
+                <div className="p-4">
+                  {renderEmptyState(false)}
+                </div>
               ) : (
                 filteredListings.map((listing) => (
                   <ParkingCard
                     key={listing.id}
+                    flat
                     listing={listing}
                     distanceMeters={listing.distanceMeters}
                     isSelected={selectedListing?.id === listing.id}
@@ -1101,7 +1092,7 @@ export default function RentItDashboard() {
       <button
         type="button"
         onClick={() => setShowAIAssistant(true)}
-        className="fixed bottom-6 right-6 z-[45] px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 rounded-lg shadow-sm transition-colors duration-150 flex items-center gap-2 text-xs font-medium cursor-pointer"
+        className="fixed bottom-6 right-6 z-[45] px-3.5 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white border border-slate-700 rounded-lg transition-colors duration-150 flex items-center gap-2 text-xs font-medium cursor-pointer"
         aria-label="Ask PARKIT AI"
       >
         <MessageSquare className="w-4 h-4 text-slate-300" strokeWidth={1.75} />

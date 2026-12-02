@@ -24,7 +24,8 @@ export default function ParkingCard({
   onCall,
   isSelected,
   isSaved = false,
-  onToggleSave
+  onToggleSave,
+  flat = false
 }) {
   const isOfficial = Boolean(listing.isVerifiedOfficial);
   const categoryInfo = PARKING_CATEGORIES.find((c) => c.id === listing.category) || {
@@ -54,17 +55,24 @@ export default function ParkingCard({
     <div
       id={`parking-card-${listing.id}`}
       onClick={onSelect}
-      className={`bg-white rounded-xl p-4 border transition-colors duration-150 cursor-pointer flex flex-col justify-between ${
-        isSelected
-          ? isOfficial
-            ? "border-emerald-700 ring-1 ring-emerald-700"
-            : "border-blue-700 ring-1 ring-blue-700"
-          : "border-slate-200 hover:border-slate-300"
-      }`}
+      className={`${flat
+          ? `p-4 border-b border-slate-200 transition-colors duration-150 cursor-pointer flex flex-col justify-between ${isSelected
+            ? isOfficial
+              ? "bg-emerald-50/40 border-l-2 border-l-emerald-700"
+              : "bg-blue-50/40 border-l-2 border-l-blue-700"
+            : "bg-white hover:bg-slate-50"
+          }`
+          : `bg-white rounded-xl p-4 border transition-colors duration-150 cursor-pointer flex flex-col justify-between ${isSelected
+            ? isOfficial
+              ? "border-emerald-700 ring-1 ring-emerald-700"
+              : "border-blue-700 ring-1 ring-blue-700"
+            : "border-slate-200 hover:border-slate-300"
+          }`
+        }`}
     >
       <div>
         {/* Image & Minimalist Price/Type Badges */}
-        <div className="relative w-full h-40 rounded-lg overflow-hidden mb-3.5 bg-slate-100 border border-slate-200">
+        <div className="relative w-full h-40 rounded-lg overflow-hidden mb-3.5 bg-slate-100">
           <img
             src={sanitizeImageUrl(listing.image)}
             alt={listing.title}
@@ -72,7 +80,7 @@ export default function ParkingCard({
           />
 
           <div className="absolute top-2.5 left-2.5">
-            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/95 text-slate-900 border border-slate-200 inline-flex items-center gap-1">
+            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/95 text-slate-900 inline-flex items-center gap-1">
               {isOfficial && <Globe className="w-3 h-3 text-emerald-700" strokeWidth={1.75} />}
               <span>{isOfficial ? "Public Lot" : categoryInfo.shortName || categoryInfo.name}</span>
             </span>
@@ -108,7 +116,7 @@ export default function ParkingCard({
         </div>
 
         {/* Hours & Distance */}
-        <div className="flex items-center justify-between text-xs text-slate-600 py-2 border-y border-slate-100 mb-3">
+        <div className="flex items-center justify-between text-xs text-slate-600 py-2 border-b border-slate-100 mb-3">
           <span className="flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-slate-400" strokeWidth={1.75} />
             <span>
@@ -126,27 +134,27 @@ export default function ParkingCard({
         {/* Concise Metadata Chips */}
         <div className="flex flex-wrap gap-1.5 mb-3.5">
           {!listing.isAvailable && (
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium">
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium">
               Unavailable
             </span>
           )}
           {listing.isCovered && (
-            <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium">
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
               Covered
             </span>
           )}
           {isOfficial ? (
             <>
-              <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium">
+              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
                 {listing.officialMeta?.parkingType || "Public Parking"}
               </span>
               {listing.officialMeta?.feeStatus && (
-                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-medium">
                   {listing.officialMeta.feeStatus}
                 </span>
               )}
               {listing.officialMeta?.capacity && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
                   {listing.officialMeta.capacity} bays
                 </span>
               )}
@@ -154,23 +162,23 @@ export default function ParkingCard({
           ) : (
             <>
               {listing.hasCCTV && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
                   CCTV
                 </span>
               )}
               {listing.hasSecurity && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
                   24/7 Guard
                 </span>
               )}
               {listing.hasEVCharging && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium inline-flex items-center gap-1">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium inline-flex items-center gap-1">
                   <Zap className="w-3 h-3 text-emerald-700" strokeWidth={1.75} />
                   EV
                 </span>
               )}
               {listing.dailyPrice && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-600 border border-slate-200 text-[11px]">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px]">
                   ₹{listing.dailyPrice}/day
                 </span>
               )}
@@ -181,7 +189,7 @@ export default function ParkingCard({
 
       {/* Actions */}
       {isOfficial ? (
-        <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
+        <div className="flex items-center gap-2">
           {onToggleSave && (
             <button
               type="button"
@@ -189,11 +197,10 @@ export default function ParkingCard({
                 e.stopPropagation();
                 onToggleSave(listing.id);
               }}
-              className={`p-2 rounded-lg border transition-colors duration-150 flex items-center justify-center cursor-pointer ${
-                isSaved
+              className={`p-2 rounded-lg border transition-colors duration-150 flex items-center justify-center cursor-pointer ${isSaved
                   ? "border-amber-300 bg-amber-50 text-amber-700"
                   : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
+                }`}
               title={isSaved ? "Saved Spot" : "Bookmark Spot"}
             >
               <Bookmark className="w-4 h-4" strokeWidth={1.75} />
@@ -234,11 +241,10 @@ export default function ParkingCard({
                 e.stopPropagation();
                 onToggleSave(listing.id);
               }}
-              className={`p-2 rounded-lg border transition-colors duration-150 flex items-center justify-center cursor-pointer ${
-                isSaved
+              className={`p-2 rounded-lg border transition-colors duration-150 flex items-center justify-center cursor-pointer ${isSaved
                   ? "border-amber-300 bg-amber-50 text-amber-700"
                   : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
+                }`}
               title={isSaved ? "Saved Spot" : "Bookmark Spot"}
             >
               <Bookmark className="w-4 h-4" strokeWidth={1.75} />

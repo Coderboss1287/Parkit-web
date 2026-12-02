@@ -940,7 +940,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                   )}
                 </div>
 
-                {/* 2. Flattened Itemized Fare Breakdown */}
+                {/* 2. Plain-Text Itemized Fare Breakdown */}
                 <div className="pt-4 border-t border-slate-200 space-y-2 text-xs">
                   <div className="flex items-center justify-between text-slate-600">
                     <span>
@@ -958,16 +958,9 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                   </div>
 
                   <div className="flex items-center justify-between text-slate-600">
-                    <span>Platform Fee</span>
-                    <span className="font-medium text-slate-900 tabular-nums">
-                      ₹{formatInr(rentalBreakdown.platformFee)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-slate-600">
                     <span>Taxes &amp; Fees</span>
                     <span className="font-medium text-slate-900 tabular-nums">
-                      ₹{formatInr(rentalBreakdown.gstAmount)}
+                      ₹{formatInr(rentalBreakdown.platformFee + rentalBreakdown.gstAmount)}
                     </span>
                   </div>
 

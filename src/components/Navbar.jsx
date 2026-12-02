@@ -118,7 +118,7 @@ export default function Navbar() {
             <button
               type="button"
               onClick={() => setShowAIAssistant(true)}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-slate-900 text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
               title="Open PARKIT Assistant"
             >
               <MessageSquare className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
@@ -252,7 +252,7 @@ export default function Navbar() {
             <button
               type="button"
               onClick={() => setShowAIAssistant(true)}
-              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-700"
+              className="p-2 rounded-lg border border-slate-300 bg-white text-slate-700"
               aria-label="Open PARKIT Assistant"
             >
               <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
@@ -260,7 +260,7 @@ export default function Navbar() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-700"
+              className="p-2 rounded-lg border border-slate-300 bg-white text-slate-700"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? (
