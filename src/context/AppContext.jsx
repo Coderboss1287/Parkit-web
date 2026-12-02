@@ -94,7 +94,7 @@ export function AppProvider({ children }) {
     setShowAuthModalState(Boolean(nextOpen));
   };
 
-  // SVG Wave Page Transition trigger
+  // Page transition trigger
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   // Listings state with persistence
@@ -442,12 +442,14 @@ export function AppProvider({ children }) {
     } catch {}
   }, [messages, userId]);
 
-  // Mode Transition with liquid SVG wave & Route Protection
-  const changeMode = (newMode) => {
+  // Route Protection & Mode Transition
+  const changeMode = (newMode, options = {}) => {
+    const { bypassAuthGate = false } = options;
     if (newMode === activeMode) return;
 
     // Route Protection: Prevent unauthorized access to protected views/dashboards
     if (
+      !bypassAuthGate &&
       (newMode === "rent_it" || newMode === "give_to_rent" || newMode === "purpose_select") &&
       !user
     ) {
@@ -480,7 +482,7 @@ export function AppProvider({ children }) {
 
       if (!result.isEmailVerificationRequired) {
         setShowAuthModalState(false);
-        changeMode(authRedirectMode || "purpose_select");
+        changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
       }
       return result;
     }
@@ -503,7 +505,7 @@ export function AppProvider({ children }) {
 
     setLocalUser(sessionUser);
     setShowAuthModalState(false);
-    changeMode(authRedirectMode || "purpose_select");
+    changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
     return { user: sessionUser, message: "Account created successfully!" };
   };
 
@@ -515,7 +517,7 @@ export function AppProvider({ children }) {
     if (auth?.isSupabaseConfigured) {
       const result = await auth.signIn(userData.email, userData.password);
       setShowAuthModalState(false);
-      changeMode(authRedirectMode || "purpose_select");
+      changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
       return result;
     }
 
@@ -542,7 +544,7 @@ export function AppProvider({ children }) {
 
     setLocalUser(sessionUser);
     setShowAuthModalState(false);
-    changeMode(authRedirectMode || "purpose_select");
+    changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
     return { user: sessionUser };
   };
 
