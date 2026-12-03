@@ -175,6 +175,7 @@ export function AppProvider({ children }) {
     isLiveLocation: false
   });
   const [searchRadiusKm, setSearchRadiusKm] = useState(5);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("all");
   const [regionalListings, setRegionalListings] = useState(null);
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
   const [officialListings, setOfficialListings] = useState([]);
@@ -1024,6 +1025,8 @@ export function AppProvider({ children }) {
         setSelectedLocation,
         searchRadiusKm,
         setSearchRadiusKm: updateSearchRadiusKm,
+        selectedCategoryFilter,
+        setSelectedCategoryFilter,
         regionalListings,
         isSearchingLocation,
         selectSearchLocation,

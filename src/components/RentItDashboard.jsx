@@ -37,6 +37,8 @@ export default function RentItDashboard() {
     selectedLocation,
     searchRadiusKm,
     setSearchRadiusKm,
+    selectedCategoryFilter,
+    setSelectedCategoryFilter,
     regionalListings,
     isSearchingLocation,
     selectSearchLocation,
@@ -66,7 +68,10 @@ export default function RentItDashboard() {
   );
   const [isLocating, setIsLocating] = useState(false);
   const [spotSourceFilter, setSpotSourceFilter] = useState("all"); // 'all' | 'community' | 'official'
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const selectedCategory = selectedCategoryFilter || "all";
+  const setSelectedCategory = (nextCategory) => {
+    if (setSelectedCategoryFilter) setSelectedCategoryFilter(nextCategory || "all");
+  };
   const [selectedVehicleType, setSelectedVehicleType] = useState("four_wheeler");
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [selectedStartTime, setSelectedStartTime] = useState("10:00");

@@ -1,12 +1,18 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
   MapPin,
   Calendar,
   Clock,
   Car,
+  Home,
   Building2,
+  Briefcase,
+  Building,
+  ShoppingBag,
+  HeartPulse,
+  Ticket,
   ArrowRight,
   ChevronDown,
   Check
@@ -14,6 +20,49 @@ import {
 import { useApp } from "../context/AppContext";
 import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS } from "../data/categories";
 import ParkingFlowShowcase from "./ParkingFlowShowcase";
+
+const CATEGORY_DOCK_CONFIG = {
+  private: {
+    tabLabel: "Private",
+    icon: Home,
+    perks: ["Gated Driveway", "Direct Host Chat", "Flexible Hours"]
+  },
+  residential: {
+    tabLabel: "Residential",
+    icon: Building2,
+    perks: ["Gated Access", "24/7 CCTV", "Dedicated Visitor Bay"]
+  },
+  office: {
+    tabLabel: "Office",
+    icon: Briefcase,
+    perks: ["Covered Basement", "24/7 CCTV", "Weekday & Weekend Passes"]
+  },
+  commercial: {
+    tabLabel: "Commercial",
+    icon: Building,
+    perks: ["Multi-Level Tower", "Gate Security", "EV Bays Available"]
+  },
+  mall: {
+    tabLabel: "Mall",
+    icon: ShoppingBag,
+    perks: ["Covered Canopy", "Fast Entry Lanes", "Valet & Self-Park"]
+  },
+  hospital: {
+    tabLabel: "Hospital",
+    icon: HeartPulse,
+    perks: ["Priority Proximity", "Step-Free Access", "24/7 Attendant"]
+  },
+  event: {
+    tabLabel: "Event",
+    icon: Ticket,
+    perks: ["Guaranteed Slot Hold", "Managed Exit Flow", "Fixed Hourly Rate"]
+  },
+  other: {
+    tabLabel: "Public & Other",
+    icon: MapPin,
+    perks: ["Transit Proximity", "Open & Paved Lots", "All Vehicle Sizes"]
+  }
+};
 
 const FAQ_ITEMS = [
   {
@@ -39,13 +88,28 @@ const FAQ_ITEMS = [
 ];
 
 export default function LandingPage() {
-  const { changeMode, selectSearchLocation } = useApp();
+  const { changeMode, selectSearchLocation, setSelectedCategoryFilter } = useApp();
 
   const [locality, setLocality] = useState("Mumbai, Maharashtra");
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("13:00");
+  const [activeCategoryId, setActiveCategoryId] = useState("private");
   const [openFaq, setOpenFaq] = useState(0);
+
+  const enrichedCategories = PARKING_CATEGORIES.map((cat) => {
+    const meta = CATEGORY_DOCK_CONFIG[cat.id] || {};
+    return {
+      ...cat,
+      tabLabel: meta.tabLabel || cat.shortName || cat.name,
+      icon: meta.icon || Building2,
+      perks: meta.perks || ["Verified Location", "Upfront Pricing"]
+    };
+  });
+
+  const activeCategory =
+    enrichedCategories.find((cat) => cat.id === activeCategoryId) || enrichedCategories[0];
+  const ActiveCategoryIcon = activeCategory?.icon || Building2;
 
   const handleHeroSearch = (e) => {
     e.preventDefault();
@@ -58,6 +122,7 @@ export default function LandingPage() {
         isLiveLocation: false
       });
     }
+    if (setSelectedCategoryFilter) setSelectedCategoryFilter("all");
     changeMode("rent_it");
   };
 
@@ -83,7 +148,10 @@ export default function LandingPage() {
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 mt-7">
               <button
                 type="button"
-                onClick={() => changeMode("rent_it")}
+                onClick={() => {
+                  if (setSelectedCategoryFilter) setSelectedCategoryFilter("all");
+                  changeMode("rent_it");
+                }}
                 className="px-6 py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Car className="w-4 h-4" strokeWidth={1.75} />
@@ -175,13 +243,16 @@ export default function LandingPage() {
 
       {/* 2. INTERACTIVE FLOW SHOWCASE (1. Search Location -> 2. Reserve Slot -> 3. Park & Go) */}
       <ParkingFlowShowcase
-        onFindParking={() => changeMode("rent_it")}
+        onFindParking={() => {
+          if (setSelectedCategoryFilter) setSelectedCategoryFilter("all");
+          changeMode("rent_it");
+        }}
         onListSpace={() => changeMode("give_to_rent")}
       />
 
-      {/* 3. PARKING CATEGORIES */}
+      {/* 3. PARKING CATEGORIES (Interactive Horizontal Dock + Spotlight) */}
       <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="mb-8">
+        <div className="mb-6">
           <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
             Parking Categories
           </h2>
@@ -190,35 +261,98 @@ export default function LandingPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {PARKING_CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => changeMode("rent_it")}
-              className="text-left bg-[#FFFFFF] rounded-xl p-5 border border-[#E2E8F0] hover:border-slate-300 transition-colors duration-150 cursor-pointer flex flex-col justify-between group"
+        {/* Horizontal Interactive Dock */}
+        <div
+          role="tablist"
+          aria-label="Parking categories"
+          className="flex items-center gap-2 overflow-x-auto pb-2 md:flex-wrap md:overflow-visible md:pb-0"
+        >
+          {enrichedCategories.map((cat) => {
+            const Icon = cat.icon;
+            const isActive = cat.id === activeCategory.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveCategoryId(cat.id)}
+                className={`relative px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap flex-shrink-0 transition-colors duration-150 cursor-pointer border ${
+                  isActive
+                    ? "border-[#0F172A] text-white"
+                    : "bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:border-slate-300"
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="parkit-category-dock-active"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-[7px] bg-[#0F172A]"
+                  />
+                )}
+                <Icon className="relative z-10 w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
+                <span className="relative z-10">{cat.tabLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Single Clean Spotlight Bar */}
+        <div className="mt-4 rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeCategory.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+              className="flex flex-col lg:flex-row lg:items-center justify-between gap-6"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <Building2 className="w-5 h-5 text-[#0F172A]" strokeWidth={1.75} />
-                  <span className="text-xs font-semibold text-[#1D4ED8]">
-                    From ₹{cat.baseHourlyPrice}/hr
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-center text-[#0F172A] flex-shrink-0">
+                    <ActiveCategoryIcon className="w-4 h-4" strokeWidth={1.75} />
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight">
+                    {activeCategory.name}
+                  </h3>
+                  <span className="px-2.5 py-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#1D4ED8] tabular-nums">
+                    From ₹{activeCategory.baseHourlyPrice}/hr
                   </span>
                 </div>
-                <h3 className="text-sm font-semibold text-[#0F172A] group-hover:text-[#1D4ED8] transition-colors duration-150">
-                  {cat.name}
-                </h3>
-                <p className="text-xs text-[#475569] mt-1.5 leading-relaxed">
-                  {cat.description}
+
+                <p className="text-sm text-[#475569] leading-relaxed">
+                  {activeCategory.description}
                 </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {activeCategory.perks.map((perk) => (
+                    <span
+                      key={perk}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-medium text-[#0F172A]"
+                    >
+                      <Check className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" strokeWidth={2} />
+                      <span>{perk}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
 
-              <div className="pt-3 border-t border-[#E2E8F0] mt-4 flex items-center justify-between text-xs font-medium text-[#475569] group-hover:text-[#0F172A]">
-                <span>Browse category</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+              <div className="flex items-center lg:pl-6 lg:border-l lg:border-[#E2E8F0] flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (setSelectedCategoryFilter) setSelectedCategoryFilter(activeCategory.id);
+                    changeMode("rent_it");
+                  }}
+                  className="w-full sm:w-auto px-5 py-3 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                >
+                  <span>Explore {activeCategory.tabLabel}</span>
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                </button>
               </div>
-            </button>
-          ))}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </section>
 
