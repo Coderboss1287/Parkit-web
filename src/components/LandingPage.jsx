@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS } from "../data/categories";
+import ParkingFlowShowcase from "./ParkingFlowShowcase";
 
 const FAQ_ITEMS = [
   {
@@ -60,7 +61,7 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 overflow-x-hidden">
+    <div className="min-h-screen bg-[#FFFFFF] overflow-x-clip">
       {/* 1. HERO SECTION */}
       <section className="bg-white border-b border-slate-200 py-12 sm:py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-5xl mx-auto">
@@ -209,113 +210,11 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* 3. HOW IT WORKS */}
-      <section className="py-14 px-4 sm:px-6 lg:px-8 bg-white border-y border-slate-200">
-        <div className="max-w-7xl mx-auto">
-          <div className="mb-10">
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              How PARKIT Works
-            </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              Built for both drivers looking for guaranteed parking and hosts monetizing unused bays.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-10 lg:gap-14">
-            {/* For Drivers */}
-            <div>
-              <div className="flex items-center gap-2 pb-4 border-b border-slate-200">
-                <Car className="w-5 h-5 text-blue-700" strokeWidth={1.75} />
-                <h3 className="text-lg font-semibold text-slate-900">For Drivers</h3>
-              </div>
-
-              <div className="divide-y divide-slate-200">
-                <div className="py-4 flex items-start gap-3.5">
-                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
-                    1
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Search by city, landmark, or PIN</h4>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Enter any location across India or detect your current position to inspect verified spaces nearby.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="py-4 flex items-start gap-3.5">
-                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
-                    2
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Confirm clearance with the host</h4>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Message or call the space owner directly to confirm vehicle size and entry instructions before booking.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="py-4 flex items-start gap-3.5">
-                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
-                    3
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Arrive with your gate pass</h4>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Receive an instant 4-digit gate verification PIN and booking receipt in your account.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* For Space Owners */}
-            <div>
-              <div className="flex items-center gap-2 pb-4 border-b border-slate-200">
-                <Building2 className="w-5 h-5 text-emerald-700" strokeWidth={1.75} />
-                <h3 className="text-lg font-semibold text-slate-900">For Space Owners</h3>
-              </div>
-
-              <div className="divide-y divide-slate-200">
-                <div className="py-4 flex items-start gap-3.5">
-                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
-                    1
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Publish your unused bay</h4>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Pin your entrance on the map, add vehicle clearances, and specify security or EV amenities.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="py-4 flex items-start gap-3.5">
-                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
-                    2
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Set rates and availability</h4>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Use hourly pricing recommendations based on locality and block specific dates whenever you need the bay.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="py-4 flex items-start gap-3.5">
-                  <span className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">
-                    3
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Track bookings and payouts</h4>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Keep 88% of booking revenue with automated tracking across your active spaces.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* 3. INTERACTIVE FLOW SHOWCASE (Search -> Reserve -> Park) */}
+      <ParkingFlowShowcase
+        onFindParking={() => changeMode("rent_it")}
+        onListSpace={() => changeMode("give_to_rent")}
+      />
 
       {/* 4. BENEFITS & HOST CTA */}
       <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
