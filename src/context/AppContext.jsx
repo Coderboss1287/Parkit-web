@@ -350,7 +350,7 @@ export function AppProvider({ children }) {
           try {
             const [sbListings, sbBookings] = await Promise.all([
               supabaseDataService.fetchListings(),
-              supabaseDataService.fetchBookings()
+              supabaseDataService.fetchBookings(auth?.user?.id || null)
             ]);
             if (Array.isArray(sbListings) && sbListings.length > 0) dbListings = sbListings;
             if (Array.isArray(sbBookings) && sbBookings.length > 0) dbBookings = sbBookings;
@@ -839,7 +839,10 @@ export function AppProvider({ children }) {
     // 2. Supabase Atomic Concurrency Locking
     if (auth?.isSupabaseConfigured) {
       const targetListing = listings.find((l) => l.id === bookingData.listingId) || null;
-      const sbBooking = await supabaseDataService.createBookingAtomic(bookingData, targetListing);
+      const sbBooking = await supabaseDataService.createBookingAtomic(
+        { ...bookingData, userId: verifiedUser.id },
+        targetListing
+      );
       if (sbBooking && sbBooking.id) {
         setBookings((prev) => [sbBooking, ...prev]);
         return sbBooking;
@@ -898,10 +901,13 @@ export function AppProvider({ children }) {
     }
 
     // Offline / fallback creation
+    const fallbackPin = String(Math.floor(1000 + Math.random() * 9000));
     const newBooking = {
       ...sanitizedPayload,
       id: "PKT-" + Math.floor(1000 + Math.random() * 9000),
-      pinCode: Math.floor(1000 + Math.random() * 9000).toString(),
+      pinCode: fallbackPin,
+      gatePin: fallbackPin,
+      licensePlate: sanitizedPayload.vehicleNumber,
       status: "confirmed",
       bookingCreatedAt: new Date().toISOString(),
       qrCode: `PKT-${Date.now()}-CONFIRMED`
@@ -910,6 +916,15 @@ export function AppProvider({ children }) {
     setBookings((prev) => [newBooking, ...prev]);
     return newBooking;
   };
+
+  const refreshBookings = React.useCallback(async () => {
+    if (!auth?.isSupabaseConfigured || !user?.id) return null;
+    const sbBookings = await supabaseDataService.fetchBookings(user.id);
+    if (Array.isArray(sbBookings)) {
+      setBookings(sbBookings);
+    }
+    return sbBookings;
+  }, [auth?.isSupabaseConfigured, user?.id]);
 
   // Cancel Booking (requires verified session & booking/listing ownership)
   const cancelBooking = async (bookingId) => {
@@ -1034,6 +1049,7 @@ export function AppProvider({ children }) {
         deleteListing,
         bookings,
         createBooking,
+        refreshBookings,
         cancelBooking,
         hasBookingConflict,
         messages,

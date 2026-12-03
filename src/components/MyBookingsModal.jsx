@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -22,6 +22,7 @@ export default function MyBookingsModal({ isOpen, onClose }) {
     user,
     isAuthenticated,
     bookings,
+    refreshBookings,
     cancelBooking,
     setChatListing,
     listings,
@@ -31,6 +32,12 @@ export default function MyBookingsModal({ isOpen, onClose }) {
   const [activeTab, setActiveTab] = useState("all"); // 'all' | 'confirmed' | 'completed' | 'cancelled'
   const [cancellingBookingId, setCancellingBookingId] = useState(null);
   const [cancelError, setCancelError] = useState("");
+
+  useEffect(() => {
+    if (isOpen && isAuthenticated && user?.id && refreshBookings) {
+      refreshBookings();
+    }
+  }, [isOpen, isAuthenticated, user?.id, refreshBookings]);
 
   if (!isOpen) return null;
 
@@ -246,11 +253,11 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                       </div>
                       <div>
                         <span className="text-xs text-slate-500 block">Vehicle Plate</span>
-                        <strong className="text-slate-900 font-medium">{b.vehicleNumber}</strong>
+                        <strong className="text-slate-900 font-medium">{b.licensePlate || b.vehicleNumber || "—"}</strong>
                       </div>
                       <div>
                         <span className="text-xs text-slate-500 block">Gate PIN</span>
-                        <strong className="text-blue-700 font-mono font-semibold">{b.pinCode}</strong>
+                        <strong className="text-blue-700 font-mono font-semibold">{b.gatePin || b.pinCode}</strong>
                       </div>
                     </div>
 

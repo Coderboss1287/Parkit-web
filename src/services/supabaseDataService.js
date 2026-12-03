@@ -267,30 +267,52 @@ function normalizeBookingRecord(row) {
   if (!row) return null;
   const startTime = row.start_time ?? row.startTime ?? "10:00";
   const durationHours = Number(row.duration_hours ?? row.durationHours ?? 1);
-  const rentalMode = row.rental_mode ?? row.rentalMode ?? row.category ?? "hourly";
+  const rentalPlan =
+    row.rental_plan ?? row.rentalPlan ?? row.rental_mode ?? row.rentalMode ?? row.category ?? "hourly";
   const endTime = computeEndTimeFromStartAndDuration(
     startTime,
     durationHours,
     row.end_time ?? row.endTime,
-    rentalMode
+    rentalPlan
   );
   const totalAmount = Number(row.total_amount ?? row.totalAmount ?? 50);
   const listingTitle = sanitizeText(
-    row.spot_name ?? row.spotName ?? row.listing_title ?? row.listingTitle ?? "Parking Space",
+    row.spot_title ??
+      row.spotTitle ??
+      row.spot_name ??
+      row.spotName ??
+      row.listing_title ??
+      row.listingTitle ??
+      "Parking Space",
     { maxLength: 140 }
   );
   const address = sanitizeText(row.spot_address ?? row.spotAddress ?? row.address ?? "", { maxLength: 240 });
+  const paymentMethod = row.payment_method ?? row.paymentMethod ?? "pay_at_location";
+  const derivedPaymentStatus =
+    row.payment_status ??
+    row.paymentStatus ??
+    (paymentMethod === "pay_at_location" ? "pending_at_gate" : "paid");
+  const resolvedGatePin = String(
+    row.gate_pin ?? row.gatePin ?? row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id)
+  );
+  const resolvedPlate = sanitizeVehiclePlate(
+    row.license_plate ?? row.licensePlate ?? row.vehicle_number ?? row.vehicleNumber ?? ""
+  );
+  const resolvedSpotId = row.spot_id ?? row.spotId ?? row.listing_id ?? row.listingId;
 
   return {
     id: row.id,
     userId: row.user_id ?? row.userId ?? null,
     userEmail: row.user_email ?? row.userEmail ?? "",
     userName: row.user_name ?? row.userName ?? "Customer",
-    listingId: row.listing_id ?? row.listingId,
+    listingId: resolvedSpotId,
+    spotId: resolvedSpotId,
     listingTitle,
+    spotTitle: listingTitle,
     spotName: listingTitle,
-    category: row.category || rentalMode || "hourly",
-    rentalMode,
+    category: row.category || rentalPlan || "hourly",
+    rentalMode: rentalPlan,
+    rentalPlan,
     address,
     spotAddress: address,
     date: row.booking_date ?? row.bookingDate ?? row.date ?? "",
@@ -305,14 +327,16 @@ function normalizeBookingRecord(row) {
     totalAmount,
     ownerEarnings: Number(row.owner_earnings ?? row.ownerEarnings ?? Math.round(totalAmount * 0.88)),
     status: row.status || "confirmed",
-    paymentMethod: row.payment_method ?? row.paymentMethod ?? "pay_at_location",
-    paymentStatus: row.payment_status ?? row.paymentStatus ?? "pending_at_gate",
+    paymentMethod,
+    paymentStatus: derivedPaymentStatus,
     transactionId: row.transaction_id ?? row.transactionId ?? null,
     vehicleType: row.vehicle_type ?? row.vehicleType ?? "four_wheeler",
-    vehicleNumber: row.vehicle_number ?? row.vehicleNumber ?? "",
+    vehicleNumber: resolvedPlate,
+    licensePlate: resolvedPlate,
     ownerName: row.owner_name ?? row.ownerName ?? "Verified Host",
     ownerPhone: row.owner_phone ?? row.ownerPhone ?? "",
-    pinCode: row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id),
+    pinCode: resolvedGatePin,
+    gatePin: resolvedGatePin,
     qrCode:
       row.qr_code ??
       row.qrCode ??
@@ -614,17 +638,19 @@ export const supabaseDataService = {
   },
 
   /**
-   * Fetch bookings viewable by authenticated user
+   * Fetch bookings belonging to the authenticated user
    */
-  async fetchBookings() {
+  async fetchBookings(userIdOverride = null) {
     if (!isSupabaseConfigured) return null;
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user) return null;
+      const targetUserId = userIdOverride || session?.user?.id;
+      if (!targetUserId) return null;
 
       const { data, error } = await supabase
         .from("bookings")
         .select("*")
+        .eq("user_id", targetUserId)
         .order("created_at", { ascending: false });
 
       if (error) {
@@ -637,28 +663,29 @@ export const supabaseDataService = {
   },
 
   /**
-   * Transactional atomic booking creation with active session verification
-   * Supports UPI, Debit/Credit Card ('paid') and Pay at Location ('pending_at_gate'),
-   * plus graceful fallback when live DB columns/RPC signature lag behind schema.sql.
+   * Transactional atomic booking creation with active session verification.
+   * Uses standard public.bookings columns (spot_id, spot_title, rental_plan, end_time, license_plate, gate_pin)
+   * with safe schema fallback when connecting against legacy table schemas.
    */
   async createBookingAtomic(bookingData, fallbackListing = null) {
     if (!isSupabaseConfigured) return null;
     const authUser = await requireActiveSupabaseUser();
+    const userId = authUser.id || bookingData.userId;
 
-    const cleanPlate = sanitizeVehiclePlate(bookingData.vehicleNumber || "");
+    const cleanPlate = sanitizeVehiclePlate(bookingData.vehicleNumber || bookingData.licensePlate || "");
     const durationHours = clampNumber(bookingData.durationHours, 0.5, 720, 1);
-    const listingId = sanitizeText(String(bookingData.listingId || ""), { maxLength: 96 });
+    const spotId = sanitizeText(String(bookingData.listingId || bookingData.spotId || ""), { maxLength: 96 });
     const bookingDate = sanitizeText(bookingData.date || bookingData.bookingDate, { maxLength: 16 });
     const startTime = sanitizeText(bookingData.startTime || "10:00", { maxLength: 8 });
-    const rentalMode = sanitizeText(
-      bookingData.rentalMode || bookingData.category || "hourly",
+    const rentalPlan = sanitizeText(
+      bookingData.rentalPlan || bookingData.rentalMode || bookingData.category || "hourly",
       { maxLength: 32 }
     );
     const endTime = computeEndTimeFromStartAndDuration(
       startTime,
       durationHours,
       bookingData.endTime,
-      rentalMode
+      rentalPlan
     );
     const vehicleType = sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 });
 
@@ -689,14 +716,28 @@ export const supabaseDataService = {
       5000000,
       Math.round(totalAmount * 0.88)
     );
+    const gatePin = sanitizeText(
+      String(bookingData.gatePin || bookingData.pinCode || Math.floor(1000 + Math.random() * 9000)),
+      { maxLength: 8 }
+    );
 
-    // Check overlapping reservations using exact public.bookings columns (booking_date, start_time, duration_hours)
-    const { data: existingSlots } = await supabase
+    // Check overlapping reservations (supports spot_id/end_time primary schema & legacy listing_id schema)
+    let { data: existingSlots, error: overlapError } = await supabase
       .from("bookings")
-      .select("id, start_time, duration_hours, rental_mode, status")
-      .eq("listing_id", listingId)
+      .select("*")
+      .eq("spot_id", spotId)
       .eq("booking_date", bookingDate)
       .neq("status", "cancelled");
+
+    if (overlapError && (overlapError.code === "PGRST204" || overlapError.code === "42703" || /column/i.test(overlapError.message || ""))) {
+      const legacyOverlapRes = await supabase
+        .from("bookings")
+        .select("id, start_time, duration_hours, rental_mode, status")
+        .eq("listing_id", spotId)
+        .eq("booking_date", bookingDate)
+        .neq("status", "cancelled");
+      existingSlots = legacyOverlapRes.data;
+    }
 
     if (Array.isArray(existingSlots) && existingSlots.length > 0) {
       const hasOverlap = existingSlots.some((slot) => {
@@ -704,8 +745,8 @@ export const supabaseDataService = {
         const slotEnd = computeEndTimeFromStartAndDuration(
           slotStart,
           slot.duration_hours || 1,
-          null,
-          slot.rental_mode || "hourly"
+          slot.end_time,
+          slot.rental_plan || slot.rental_mode || "hourly"
         );
         return startTime < slotEnd && endTime > slotStart;
       });
@@ -716,8 +757,8 @@ export const supabaseDataService = {
       }
     }
 
-    const spotName = sanitizeText(
-      bookingData.listingTitle || bookingData.spotName || fallbackListing?.title || "Parking Bay",
+    const spotTitle = sanitizeText(
+      bookingData.listingTitle || bookingData.spotTitle || bookingData.spotName || fallbackListing?.title || "Parking Bay",
       { maxLength: 140 }
     );
     const spotAddress = sanitizeText(
@@ -725,30 +766,55 @@ export const supabaseDataService = {
       { maxLength: 240 }
     );
 
-    // Insert exact columns matching public.bookings SQL schema (omits id so Postgres generates UUID)
     const insertPayload = {
-      user_id: authUser.id,
-      listing_id: listingId,
-      spot_name: spotName,
+      user_id: userId,
+      spot_id: spotId,
+      spot_title: spotTitle,
       spot_address: spotAddress,
-      rental_mode: rentalMode,
+      rental_plan: rentalPlan,
       booking_date: bookingDate,
       start_time: startTime,
-      duration_hours: durationHours,
+      end_time: endTime,
       vehicle_type: vehicleType,
-      vehicle_number: cleanPlate,
+      license_plate: cleanPlate,
       payment_method: paymentMethod,
-      payment_status: paymentStatus,
-      transaction_id: transactionId,
       total_amount: totalAmount,
+      gate_pin: gatePin,
       status: "confirmed"
     };
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("bookings")
-      .insert(insertPayload)
+      .insert([insertPayload])
       .select()
       .single();
+
+    if (error && (error.code === "PGRST204" || error.code === "42703" || /column/i.test(error.message || ""))) {
+      const legacyInsertPayload = {
+        user_id: userId,
+        listing_id: spotId,
+        spot_name: spotTitle,
+        spot_address: spotAddress,
+        rental_mode: rentalPlan,
+        booking_date: bookingDate,
+        start_time: startTime,
+        duration_hours: durationHours,
+        vehicle_type: vehicleType,
+        vehicle_number: cleanPlate,
+        payment_method: paymentMethod,
+        payment_status: paymentStatus,
+        transaction_id: transactionId,
+        total_amount: totalAmount,
+        status: "confirmed"
+      };
+      const legacyRes = await supabase
+        .from("bookings")
+        .insert([legacyInsertPayload])
+        .select()
+        .single();
+      data = legacyRes.data;
+      error = legacyRes.error;
+    }
 
     if (error) {
       throw new Error(error.message || "Failed to confirm parking reservation.");
@@ -779,7 +845,9 @@ export const supabaseDataService = {
           ),
           paymentMethod: bookingData.paymentMethod || normalized.paymentMethod,
           paymentStatus: bookingData.paymentStatus || normalized.paymentStatus,
-          transactionId: bookingData.transactionId || normalized.transactionId
+          transactionId: bookingData.transactionId || normalized.transactionId,
+          pinCode: normalized.gatePin || normalized.pinCode || gatePin,
+          gatePin: normalized.gatePin || normalized.pinCode || gatePin
         }
       : null;
   },

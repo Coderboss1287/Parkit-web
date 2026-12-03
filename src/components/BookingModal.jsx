@@ -218,6 +218,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
       setPaymentStep("checkout");
       setConfirmedBooking(null);
       setConflictError("");
+      setVehicleNumber("");
       setCardNumber("");
       setCardExpiry("");
       setCardCvv("");
@@ -371,6 +372,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
       const paymentStatus = isPaidOnline ? "paid" : "pending_at_gate";
 
       const booking = await createBooking({
+        userId: user?.id,
         listingId: listing.id,
         listingTitle: sanitizeText(listing.title, { maxLength: 140 }),
         category: listing.category,
@@ -661,7 +663,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                       maxLength={15}
                       value={vehicleNumber}
                       onChange={(e) => setVehicleNumber(sanitizeVehiclePlate(e.target.value))}
-                      placeholder="e.g. MH 02 AB 1234"
+                      placeholder=""
                       className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-medium text-slate-900 uppercase focus:outline-none focus:ring-2 ${
                         cleanVehiclePlate && !isVehicleValid
                           ? "border-rose-300 focus:ring-rose-200"
@@ -1043,7 +1045,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                         Gate Verification PIN
                       </span>
                       <div className="text-2xl font-semibold font-mono tracking-wider text-blue-700 mt-0.5">
-                        {confirmedBooking.pinCode}
+                        {confirmedBooking.gatePin || confirmedBooking.pinCode}
                       </div>
                     </div>
                     <div className="w-14 h-14 bg-slate-50 rounded-lg p-1.5 border border-slate-200 flex items-center justify-center">
