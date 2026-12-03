@@ -397,7 +397,8 @@ export default function BookingModal({ isOpen, onClose, listing }) {
         ownerPhone: listing.owner?.maskedPhone || ""
       });
 
-      // Clear sensitive card inputs immediately once processed
+      // Clear ephemeral form & card inputs immediately once processed
+      setVehicleNumber("");
       setCardNumber("");
       setCardExpiry("");
       setCardCvv("");
@@ -650,7 +651,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="booking-license-plate" className="block text-xs font-medium text-slate-700">
                         License Plate *
                       </label>
                       {cleanVehiclePlate && !isVehicleValid && (
@@ -658,8 +659,11 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                       )}
                     </div>
                     <input
+                      id="booking-license-plate"
+                      name="licensePlate"
                       type="text"
                       required
+                      autoComplete="off"
                       maxLength={15}
                       value={vehicleNumber}
                       onChange={(e) => setVehicleNumber(sanitizeVehiclePlate(e.target.value))}
