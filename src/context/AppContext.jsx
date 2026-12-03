@@ -93,7 +93,7 @@ export function AppProvider({ children }) {
   };
 
   // Double-stairs page transition trigger state
-  const MODE_SWITCH_DELAY_MS = 350;
+  const MODE_SWITCH_DELAY_MS = 700;
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [transitionKey, setTransitionKey] = useState(0);
   const latestTransitionKeyRef = React.useRef(0);
