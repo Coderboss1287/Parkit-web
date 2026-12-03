@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { AnimatePresence } from "framer-motion";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/Navbar";
@@ -24,6 +25,7 @@ function AppContent() {
     showAuthModal,
     setShowAuthModal,
     setAuthInitialMode,
+    setAuthRedirectMode,
     showMyBookings,
     setShowMyBookings,
     showAddListing,
@@ -33,6 +35,9 @@ function AppContent() {
   } = useApp();
 
   const { isPasswordRecovery } = useAuth();
+
+  const chosenAuthModeRef = useRef("signup");
+  const pendingModeRef = useRef(null);
 
   const [hasCompletedIntro, setHasCompletedIntro] = useState(() => {
     try {
@@ -50,9 +55,16 @@ function AppContent() {
       return;
     }
 
+    if (!authLoading && user && hasCompletedIntro && pendingModeRef.current) {
+      const nextMode = pendingModeRef.current;
+      pendingModeRef.current = null;
+      changeMode(nextMode);
+      return;
+    }
+
     if (!authLoading && !user && hasCompletedIntro) {
       if (!showAuthModal) {
-        if (setAuthInitialMode) setAuthInitialMode("signup");
+        if (setAuthInitialMode) setAuthInitialMode(chosenAuthModeRef.current || "signup");
         setShowAuthModal(true);
       }
     } else if (user && showAuthModal && !isPasswordRecovery) {
@@ -65,30 +77,41 @@ function AppContent() {
     hasCompletedIntro,
     showAuthModal,
     setAuthInitialMode,
-    setShowAuthModal
+    setShowAuthModal,
+    changeMode
   ]);
 
-  const handleCompleteIntro = () => {
+  const handleCompleteIntro = (targetMode = "rent_it", preferredAuthMode = "signup") => {
+    chosenAuthModeRef.current = preferredAuthMode;
     try {
       sessionStorage.setItem("parkit_intro_done", "true");
-    } catch {}
+    } catch { }
     setHasCompletedIntro(true);
 
-    // Once auth loading is resolved, prompt unauthenticated visitors to sign up / sign in first
+    if (setAuthRedirectMode) {
+      setAuthRedirectMode(targetMode);
+    }
+
     if (!authLoading) {
       if (!user) {
-        if (setAuthInitialMode) setAuthInitialMode("signup");
+        if (setAuthInitialMode) setAuthInitialMode(preferredAuthMode);
         setShowAuthModal(true);
       } else {
-        changeMode("purpose_select");
+        changeMode(targetMode);
       }
+    } else {
+      pendingModeRef.current = targetMode;
     }
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] relative selection:bg-[#1D4ED8] selection:text-white">
-      {/* 1. Initial Brand Splash Reveal */}
-      {!hasCompletedIntro && <CinematicIntro onComplete={handleCompleteIntro} />}
+      {/* 1. Editorial Opening Page */}
+      <AnimatePresence mode="wait">
+        {!hasCompletedIntro && (
+          <CinematicIntro key="opening-view" onComplete={handleCompleteIntro} />
+        )}
+      </AnimatePresence>
 
       {/* 2. Mode Transition Overlay */}
       <SvgPathTransition isActive={isTransitioning} />
