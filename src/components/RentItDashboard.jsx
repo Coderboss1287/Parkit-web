@@ -53,7 +53,6 @@ export default function RentItDashboard() {
     userLocation,
     setUserLocation,
     officialListings,
-    officialProvider,
     isLoadingOfficialSpots,
     loadNearbyOfficialParking,
     savedSpotIds,
@@ -528,11 +527,12 @@ export default function RentItDashboard() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Top Filter and Search Bar */}
-      <section className="bg-white border-b border-slate-200 py-5 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
+      <section className="bg-white border-b border-slate-200 py-4 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto space-y-3">
+          {/* Row 1: Title & Source / View Switchers */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
                 Find and reserve verified parking across India
               </h1>
               <p className="text-sm text-slate-600 mt-0.5">
@@ -540,17 +540,17 @@ export default function RentItDashboard() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-              {/* Source Filter Segmented Control: All Spots | Community Hosts | Public Lots */}
+            <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
+              {/* Source Filter Segmented Control: All Spots | Hosts | Public Lots */}
               <div
                 role="group"
                 aria-label="Parking Source Filter"
-                className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200"
+                className="inline-flex h-9 items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 flex-shrink-0"
               >
                 <button
                   type="button"
                   onClick={() => setSpotSourceFilter("all")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors duration-150 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     spotSourceFilter === "all"
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -565,13 +565,13 @@ export default function RentItDashboard() {
                 <button
                   type="button"
                   onClick={() => setSpotSourceFilter("community")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors duration-150 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     spotSourceFilter === "community"
                       ? "bg-blue-700 text-white"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <Building2 className="w-4 h-4" strokeWidth={1.75} />
+                  <Building2 className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
                   <span>Hosts</span>
                   <span className="text-xs opacity-80 tabular-nums">
                     {communityCount}
@@ -581,64 +581,79 @@ export default function RentItDashboard() {
                 <button
                   type="button"
                   onClick={() => setSpotSourceFilter("official")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors duration-150 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     spotSourceFilter === "official"
                       ? "bg-emerald-700 text-white"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <Globe className="w-4 h-4" strokeWidth={1.75} />
+                  <Globe className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
                   <span>Public Lots</span>
-                  <span className="text-xs opacity-80 tabular-nums">
-                    {isLoadingOfficialSpots ? "..." : officialCount}
-                  </span>
+                  {isLoadingOfficialSpots ? (
+                    <Loader2 className="w-3 h-3 animate-spin opacity-75 flex-shrink-0" strokeWidth={2} aria-label="Loading public lots" />
+                  ) : officialCount > 0 ? (
+                    <span className="text-xs opacity-80 tabular-nums">
+                      {officialCount}
+                    </span>
+                  ) : null}
                 </button>
               </div>
 
               {/* View Mode Toggle */}
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+              <div
+                role="group"
+                aria-label="View Mode"
+                className="inline-flex h-9 items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 flex-shrink-0"
+              >
                 <button
+                  type="button"
                   onClick={() => setViewMode("split")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors duration-150 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     viewMode === "split"
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <Layers className="w-4 h-4" strokeWidth={1.75} />
-                  <span className="hidden sm:inline">Split</span>
+                  <Layers className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
+                  <span>Split</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode("map")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors duration-150 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     viewMode === "map"
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <MapIcon className="w-4 h-4" strokeWidth={1.75} />
+                  <MapIcon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
                   <span>Map</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode("list")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors duration-150 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     viewMode === "list"
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <ListIcon className="w-4 h-4" strokeWidth={1.75} />
+                  <ListIcon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
                   <span>List</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Pan-India Live Geocoding Search Bar */}
-          <div ref={searchBoxRef} className="relative pt-1">
-            <form onSubmit={handleAtlasSearch} className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+          {/* Row 2: Unified Search & Schedule Bar */}
+          <div ref={searchBoxRef} className="relative">
+            <form
+              onSubmit={handleAtlasSearch}
+              className="flex flex-col lg:flex-row lg:items-stretch rounded-xl border border-slate-200 bg-white shadow-sm divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden"
+            >
+              {/* Location Search Input + Quick Hub Select + Use GPS */}
+              <div className="flex-1 min-w-0 flex items-center gap-2 px-3 py-2 lg:py-0 min-h-[44px]">
+                <Search className="w-4 h-4 text-slate-400 flex-shrink-0" strokeWidth={1.75} />
                 <input
                   type="text"
                   maxLength={160}
@@ -652,19 +667,92 @@ export default function RentItDashboard() {
                       setShowAtlasDropdown(true);
                     }
                   }}
-                  placeholder="Search any Indian city, locality, landmark, station, or 6-digit PIN (e.g. Panvel, Pune, Koramangala, 410206)..."
+                  placeholder="Search any Indian city, locality, station, or PIN..."
                   aria-label="Search any Indian city, locality, landmark, railway station, or PIN code"
-                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
+                  className="w-full min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                />
+
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <select
+                    aria-label="City or Hub"
+                    title="Select Indian City or Hub"
+                    value={selectedLocality}
+                    onChange={(e) => handleLocalitySelect(e.target.value)}
+                    className="h-8 max-w-[115px] sm:max-w-[138px] pl-2 pr-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none focus:border-blue-700 transition-colors duration-150 truncate cursor-pointer"
+                  >
+                    {(userLocation || selectedLocality.includes("My Current Location")) && (
+                      <option value={selectedLocality.includes("My Current Location") ? selectedLocality : "📍 My Current Location (GPS)"}>
+                        My Current Location (GPS)
+                      </option>
+                    )}
+                    {!selectedLocality.includes("My Current Location") &&
+                      !MAJOR_INDIAN_HUBS.some((loc) => loc.name === selectedLocality) && (
+                        <option value={selectedLocality}>{selectedLocality}</option>
+                      )}
+                    {MAJOR_INDIAN_HUBS.map((loc) => (
+                      <option key={loc.name} value={loc.name}>
+                        {loc.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleTriggerGeolocation}
+                    disabled={isLocating}
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-xs font-medium text-blue-700 hover:border-blue-300 inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 transition-colors duration-150 cursor-pointer disabled:opacity-60"
+                    title="Use Current GPS Location"
+                  >
+                    <LocateFixed className={`w-3.5 h-3.5 ${isLocating ? "animate-spin" : ""}`} strokeWidth={1.75} />
+                    <span>{isLocating ? "Locating..." : "Use GPS"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Date Picker */}
+              <div className="flex items-center gap-2 px-3 py-2 lg:py-0 min-h-[44px] lg:w-[158px] flex-shrink-0">
+                <Calendar className="w-4 h-4 text-slate-400 flex-shrink-0" strokeWidth={1.75} />
+                <input
+                  type="date"
+                  aria-label="Parking Date"
+                  value={selectedDate}
+                  min={new Date().toISOString().split("T")[0]}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-900 focus:outline-none cursor-pointer"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={isSearchingAtlas}
-                className="px-4 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 flex-shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                <Search className="w-4 h-4" strokeWidth={1.75} />
-                <span>{isSearchingAtlas ? "Searching..." : "Search"}</span>
-              </button>
+
+              {/* Start - End Time */}
+              <div className="flex items-center gap-1.5 px-3 py-2 lg:py-0 min-h-[44px] lg:w-[230px] flex-shrink-0">
+                <Clock className="w-4 h-4 text-slate-400 flex-shrink-0 mr-0.5" strokeWidth={1.75} />
+                <input
+                  type="time"
+                  aria-label="Start Time"
+                  value={selectedStartTime}
+                  onChange={(e) => setSelectedStartTime(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-900 focus:outline-none cursor-pointer tabular-nums"
+                />
+                <span className="text-slate-400 text-xs flex-shrink-0">–</span>
+                <input
+                  type="time"
+                  aria-label="End Time"
+                  value={selectedEndTime}
+                  onChange={(e) => setSelectedEndTime(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-900 focus:outline-none cursor-pointer tabular-nums"
+                />
+              </div>
+
+              {/* Search Submit CTA */}
+              <div className="p-1.5 lg:p-0 flex items-stretch flex-shrink-0">
+                <button
+                  type="submit"
+                  disabled={isSearchingAtlas}
+                  className="w-full lg:w-auto h-9 lg:h-auto px-5 bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold rounded-lg lg:rounded-none transition-colors duration-150 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                >
+                  <Search className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} />
+                  <span>{isSearchingAtlas ? "Searching..." : "Search"}</span>
+                </button>
+              </div>
             </form>
 
             {/* Pan-India Autocomplete Suggestions Dropdown */}
@@ -715,57 +803,16 @@ export default function RentItDashboard() {
             )}
           </div>
 
-          {/* Primary Filter Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
-            {/* Location selector */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-medium text-slate-600 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                  City or Hub
-                </label>
-                <button
-                  type="button"
-                  onClick={handleTriggerGeolocation}
-                  disabled={isLocating}
-                  className="text-xs font-medium text-blue-700 hover:text-blue-800 flex items-center gap-1 transition-colors duration-150 cursor-pointer"
-                  title="Use Current GPS Location"
-                >
-                  <LocateFixed className={`w-3.5 h-3.5 ${isLocating ? "animate-spin" : ""}`} strokeWidth={1.75} />
-                  <span>{isLocating ? "Locating..." : "Use GPS"}</span>
-                </button>
-              </div>
+          {/* Row 3: Organized Secondary Filters Toolbar */}
+          <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Parking Type */}
               <select
-                value={selectedLocality}
-                onChange={(e) => handleLocalitySelect(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
-              >
-                {(userLocation || selectedLocality.includes("My Current Location")) && (
-                  <option value={selectedLocality.includes("My Current Location") ? selectedLocality : "📍 My Current Location (GPS)"}>
-                    My Current Location (GPS)
-                  </option>
-                )}
-                {!selectedLocality.includes("My Current Location") &&
-                  !MAJOR_INDIAN_HUBS.some((loc) => loc.name === selectedLocality) && (
-                    <option value={selectedLocality}>{selectedLocality}</option>
-                  )}
-                {MAJOR_INDIAN_HUBS.map((loc) => (
-                  <option key={loc.name} value={loc.name}>
-                    {loc.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Category dropdown */}
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Parking Type
-              </label>
-              <select
+                aria-label="Parking Type"
+                title="Parking Type"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
+                className="h-9 w-[140px] px-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150 truncate cursor-pointer"
               >
                 <option value="all">All Parking Types</option>
                 {PARKING_CATEGORIES.map((cat) => (
@@ -774,17 +821,14 @@ export default function RentItDashboard() {
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Vehicle Type */}
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Vehicle Type
-              </label>
+              {/* Vehicle Type */}
               <select
+                aria-label="Vehicle Type"
+                title="Vehicle Type"
                 value={selectedVehicleType}
                 onChange={(e) => setSelectedVehicleType(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150"
+                className="h-9 w-[144px] px-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700 transition-colors duration-150 truncate cursor-pointer"
               >
                 {VEHICLE_TYPES.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -792,59 +836,13 @@ export default function RentItDashboard() {
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Date */}
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                Date
-              </label>
-              <input
-                type="date"
-                value={selectedDate}
-                min={new Date().toISOString().split("T")[0]}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
-              />
-            </div>
-
-            {/* Time Window */}
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                Start – End Time
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="time"
-                  value={selectedStartTime}
-                  onChange={(e) => setSelectedStartTime(e.target.value)}
-                  className="w-1/2 px-2 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                />
-                <span className="text-slate-400 text-xs">-</span>
-                <input
-                  type="time"
-                  value={selectedEndTime}
-                  onChange={(e) => setSelectedEndTime(e.target.value)}
-                  className="w-1/2 px-2 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Secondary Facility Filters and Max Price Filter */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-500 mr-1">
-                Amenities:
-              </span>
-
+              {/* Amenity Filters */}
               <button
                 type="button"
                 onClick={() => setFilterCoveredOnly(!filterCoveredOnly)}
                 aria-pressed={filterCoveredOnly}
-                className={`px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+                className={`h-9 px-2.5 rounded-md border text-xs font-medium inline-flex items-center whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   filterCoveredOnly
                     ? "bg-blue-50 border-blue-700 text-blue-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
@@ -857,13 +855,13 @@ export default function RentItDashboard() {
                 type="button"
                 onClick={() => setFilterEVOnly(!filterEVOnly)}
                 aria-pressed={filterEVOnly}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+                className={`h-9 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   filterEVOnly
                     ? "bg-blue-50 border-blue-700 text-blue-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <Zap className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
                 <span>EV Charging</span>
               </button>
 
@@ -871,13 +869,13 @@ export default function RentItDashboard() {
                 type="button"
                 onClick={() => setFilterSecurityOnly(!filterSecurityOnly)}
                 aria-pressed={filterSecurityOnly}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+                className={`h-9 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   filterSecurityOnly
                     ? "bg-blue-50 border-blue-700 text-blue-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <Shield className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
                 <span>24/7 Security</span>
               </button>
 
@@ -885,7 +883,7 @@ export default function RentItDashboard() {
                 type="button"
                 onClick={() => setFilterAvailableOnly(!filterAvailableOnly)}
                 aria-pressed={filterAvailableOnly}
-                className={`px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition-colors duration-150 ${
+                className={`h-9 px-2.5 rounded-md border text-xs font-medium inline-flex items-center whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   filterAvailableOnly
                     ? "bg-emerald-50 border-emerald-700 text-emerald-800"
                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
@@ -895,44 +893,55 @@ export default function RentItDashboard() {
               </button>
             </div>
 
-            {/* Radius Selector + Max Budget Slider */}
-            <div className="flex flex-wrap items-center gap-4">
+            {/* Radius & Max Rate Group */}
+            <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
               {/* Strict Radius Filter */}
-              <div className="flex items-center gap-1" role="group" aria-label="Search Radius in Kilometers">
-                <span className="text-xs font-medium text-slate-500 mr-1">Radius:</span>
+              <div
+                className="h-9 inline-flex items-center gap-1 bg-white border border-slate-300 rounded-md px-1.5 flex-shrink-0"
+                role="group"
+                aria-label="Search Radius in Kilometers"
+              >
+                <span className="text-[11px] font-medium text-slate-500 px-1 whitespace-nowrap">
+                  Radius
+                </span>
                 {[2, 5, 10, 25].map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => setSearchRadiusKm(r)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums ${
+                    className={`h-7 px-2 rounded text-xs font-medium transition-colors duration-150 cursor-pointer tabular-nums whitespace-nowrap ${
                       Number(searchRadiusKm) === r
-                        ? "bg-slate-900 text-white border-slate-900"
-                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-700 hover:bg-slate-100"
                     }`}
                   >
                     {r} km
                   </button>
                 ))}
                 {![2, 5, 10, 25].includes(Number(searchRadiusKm)) && (
-                  <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900 text-white border border-slate-900 tabular-nums">
+                  <span className="h-7 px-2 inline-flex items-center rounded text-xs font-medium bg-slate-900 text-white tabular-nums whitespace-nowrap">
                     {searchRadiusKm} km
                   </span>
                 )}
               </div>
 
-              {/* Price Slider */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-slate-500">Max rate:</span>
-                <span className="font-semibold text-slate-900 text-xs tabular-nums">₹{maxPrice}/hr</span>
+              {/* Max Rate Price Slider */}
+              <div className="h-9 inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-md px-2.5 flex-shrink-0">
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Max rate
+                </span>
+                <span className="font-semibold text-slate-900 text-xs tabular-nums whitespace-nowrap">
+                  ₹{maxPrice}/hr
+                </span>
                 <input
                   type="range"
+                  aria-label="Maximum hourly parking rate"
                   min="30"
                   max="200"
                   step="10"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(Number(e.target.value))}
-                  className="w-24 accent-blue-700 cursor-pointer"
+                  className="w-14 accent-blue-700 cursor-pointer"
                 />
               </div>
             </div>
@@ -941,59 +950,65 @@ export default function RentItDashboard() {
       </section>
 
       {/* Main Workspace Layout */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
         {/* View Mode Dispatcher */}
         {viewMode === "split" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Listings Sidebar Column (5 Cols) */}
-            <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 max-h-[750px] overflow-y-auto">
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs font-medium text-slate-600 gap-2 sticky top-0 z-10 bg-white">
-                <span>
+            <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 flex flex-col max-h-[75vh] lg:h-[calc(100vh-260px)] lg:min-h-[520px] lg:max-h-none overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs font-medium text-slate-600 gap-2 bg-white flex-shrink-0">
+                <span className="whitespace-nowrap">
                   Showing {filteredListings.length}{" "}
                   {spotSourceFilter === "official"
-                    ? "public parking lots"
+                    ? filteredListings.length === 1
+                      ? "public parking lot"
+                      : "public parking lots"
                     : spotSourceFilter === "community"
-                    ? "host parking spaces"
+                    ? filteredListings.length === 1
+                      ? "host parking space"
+                      : "host parking spaces"
+                    : filteredListings.length === 1
+                    ? "parking spot"
                     : "parking spots"}{" "}
                   within {searchRadiusKm} km
                 </span>
                 <span className="text-slate-900 font-semibold truncate max-w-[200px]" title={activeLocationLabel}>
-                  {officialProvider && spotSourceFilter !== "community"
-                    ? `${officialProvider} • ${activeLocationLabel}`
-                    : activeLocationLabel}
+                  {activeLocationLabel}
                 </span>
               </div>
 
-              {filteredListings.length === 0 ? (
-                <div className="p-4">
-                  {renderEmptyState(false)}
-                </div>
-              ) : (
-                filteredListings.map((listing) => (
-                  <ParkingCard
-                    key={listing.id}
-                    flat
-                    listing={listing}
-                    distanceMeters={listing.distanceMeters}
-                    isSelected={selectedListing?.id === listing.id}
-                    isSaved={Array.isArray(savedSpotIds) && savedSpotIds.includes(listing.id)}
-                    onToggleSave={() => toggleSaveSpot(listing.id)}
-                    onSelect={() => {
-                      setSelectedListing(listing);
-                    }}
-                    onOpenDetails={() => {
-                      setSelectedListing(listing);
-                      setIsDetailsOpen(true);
-                    }}
-                    onChat={() => setChatListing(listing)}
-                    onCall={() => setCallListing(listing)}
-                  />
-                ))
-              )}
+              <div className="flex-1 overflow-y-auto">
+                {filteredListings.length === 0 ? (
+                  <div className="p-4">
+                    {renderEmptyState(false)}
+                  </div>
+                ) : (
+                  filteredListings.map((listing) => (
+                    <ParkingCard
+                      key={listing.id}
+                      flat
+                      listing={listing}
+                      distanceMeters={listing.distanceMeters}
+                      isSelected={selectedListing?.id === listing.id}
+                      isSaved={Array.isArray(savedSpotIds) && savedSpotIds.includes(listing.id)}
+                      onToggleSave={() => toggleSaveSpot(listing.id)}
+                      onSelect={() => {
+                        setSelectedListing(listing);
+                      }}
+                      onOpenDetails={() => {
+                        setSelectedListing(listing);
+                        setIsDetailsOpen(true);
+                      }}
+                      onChat={() => setChatListing(listing)}
+                      onCall={() => setCallListing(listing)}
+                    />
+                  ))
+                )}
+              </div>
             </div>
 
             {/* Right: Map Column (7 Cols) */}
-            <div className="lg:col-span-7 sticky top-28 h-[750px]">
+            <div className="lg:col-span-7 min-h-[500px] h-[500px] lg:h-[calc(100vh-260px)] lg:min-h-[520px] lg:sticky lg:top-20">
               <InteractiveMap
                 listings={filteredListings}
                 selectedListing={selectedListing}
@@ -1020,7 +1035,7 @@ export default function RentItDashboard() {
         )}
 
         {viewMode === "map" && (
-          <div className="relative h-[780px]">
+          <div className="relative h-[calc(100vh-260px)] min-h-[540px]">
             <InteractiveMap
               listings={filteredListings}
               selectedListing={selectedListing}

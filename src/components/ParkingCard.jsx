@@ -72,7 +72,7 @@ export default function ParkingCard({
     >
       <div>
         {/* Image & Minimalist Price/Type Badges */}
-        <div className="relative w-full h-40 rounded-lg overflow-hidden mb-3.5 bg-slate-100">
+        <div className={`relative w-full ${flat ? "h-36" : "h-40"} rounded-lg overflow-hidden mb-3 bg-slate-100`}>
           <img
             src={sanitizeImageUrl(listing.image)}
             alt={listing.title}
@@ -80,81 +80,85 @@ export default function ParkingCard({
           />
 
           <div className="absolute top-2.5 left-2.5">
-            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/95 text-slate-900 inline-flex items-center gap-1">
+            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/95 text-slate-900 inline-flex items-center gap-1 whitespace-nowrap">
               {isOfficial && <Globe className="w-3 h-3 text-emerald-700" strokeWidth={1.75} />}
               <span>{isOfficial ? "Public Lot" : categoryInfo.shortName || categoryInfo.name}</span>
             </span>
           </div>
 
           {isOfficial ? (
-            <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-emerald-700 text-white font-semibold text-xs">
+            <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-emerald-700 text-white font-semibold text-xs whitespace-nowrap">
               {listing.officialMeta?.feeStatus === "Free" ? "Free" : "Public"}
             </div>
           ) : (
-            <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-md bg-slate-900 text-white font-semibold text-xs">
+            <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-md bg-slate-900 text-white font-semibold text-xs tabular-nums whitespace-nowrap">
               ₹{listing.hourlyPrice}
               <span className="text-[11px] font-normal text-slate-300">/hr</span>
             </div>
           )}
         </div>
 
-        {/* Title & Address */}
+        {/* Title, Rating & Address */}
         <div className="mb-2.5">
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <h3 className="text-sm font-semibold text-slate-900 line-clamp-1">
+          <div className="flex items-baseline justify-between gap-3 mb-1">
+            <h3
+              title={listing.title}
+              className="text-sm font-semibold text-slate-900 leading-snug line-clamp-1 min-w-0 flex-1"
+            >
               {listing.title}
             </h3>
-            <span className="text-xs font-medium text-slate-700 flex-shrink-0">
-              ★ {listing.rating}
-              <span className="text-slate-400"> ({listing.reviewCount})</span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800 whitespace-nowrap flex-shrink-0 tabular-nums">
+              <span className="text-amber-500">★</span>
+              <span>{listing.rating}</span>
+              <span className="font-normal text-slate-400">({listing.reviewCount})</span>
             </span>
           </div>
-          <p className="text-xs text-slate-600 flex items-start gap-1.5 line-clamp-2">
-            <MapPin className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
+          <p className="text-xs text-slate-600 flex items-start gap-1.5 leading-relaxed line-clamp-2">
+            <MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
             <span>{listing.address}</span>
           </p>
         </div>
 
         {/* Hours & Distance */}
-        <div className="flex items-center justify-between text-xs text-slate-600 py-2 border-b border-slate-100 mb-3">
-          <span className="flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-slate-400" strokeWidth={1.75} />
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-600 py-2 border-y border-slate-100 mb-3">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+            <Clock className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" strokeWidth={1.75} />
             <span>
-              {listing.schedule.openTime} – {listing.schedule.closeTime}
+              {listing.schedule?.openTime || "00:00"} – {listing.schedule?.closeTime || "23:59"}
             </span>
           </span>
           {formattedDistance && (
-            <span className="font-medium text-blue-700 flex items-center gap-1">
-              <Navigation className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span className="font-semibold text-blue-700 inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+              <Navigation className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
               <span>{formattedDistance}</span>
             </span>
           )}
         </div>
 
-        {/* Concise Metadata Chips */}
-        <div className="flex flex-wrap gap-1.5 mb-3.5">
+        {/* Compact Amenity Tags */}
+        <div className="flex flex-wrap items-center gap-1.5 mb-3.5">
           {!listing.isAvailable && (
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium">
+            <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-100 text-slate-600 text-[11px] font-medium inline-flex items-center whitespace-nowrap">
               Unavailable
             </span>
           )}
           {listing.isCovered && (
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+            <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-medium inline-flex items-center whitespace-nowrap">
               Covered
             </span>
           )}
           {isOfficial ? (
             <>
-              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+              <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-medium inline-flex items-center whitespace-nowrap">
                 {listing.officialMeta?.parkingType || "Public Parking"}
               </span>
               {listing.officialMeta?.feeStatus && (
-                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-medium">
+                <span className="h-6 px-2 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-medium inline-flex items-center whitespace-nowrap">
                   {listing.officialMeta.feeStatus}
                 </span>
               )}
               {listing.officialMeta?.capacity && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+                <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-medium inline-flex items-center whitespace-nowrap tabular-nums">
                   {listing.officialMeta.capacity} bays
                 </span>
               )}
@@ -162,23 +166,23 @@ export default function ParkingCard({
           ) : (
             <>
               {listing.hasCCTV && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+                <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-medium inline-flex items-center whitespace-nowrap">
                   CCTV
                 </span>
               )}
               {listing.hasSecurity && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+                <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-medium inline-flex items-center whitespace-nowrap">
                   24/7 Guard
                 </span>
               )}
               {listing.hasEVCharging && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium inline-flex items-center gap-1">
-                  <Zap className="w-3 h-3 text-emerald-700" strokeWidth={1.75} />
-                  EV
+                <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap">
+                  <Zap className="w-3 h-3 text-emerald-700 flex-shrink-0" strokeWidth={1.75} />
+                  <span>EV</span>
                 </span>
               )}
               {listing.dailyPrice && (
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px]">
+                <span className="h-6 px-2 rounded-md border border-slate-200 bg-slate-50 text-slate-600 text-[11px] font-medium inline-flex items-center whitespace-nowrap tabular-nums">
                   ₹{listing.dailyPrice}/day
                 </span>
               )}
