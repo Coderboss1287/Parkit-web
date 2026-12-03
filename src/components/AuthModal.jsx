@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   CheckCircle2,
+  ArrowLeft,
   ArrowRight,
   Car,
   Building2,
@@ -20,8 +21,14 @@ import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import ParkitLogo from "./ParkitLogo";
 
-export default function AuthModal({ isOpen, onClose, initialMode }) {
-  const { user, login, signup, authInitialMode } = useApp();
+export default function AuthModal({
+  isOpen,
+  onClose,
+  initialMode,
+  standalone = false,
+  onBack
+}) {
+  const { login, signup, authInitialMode } = useApp();
   const {
     isSupabaseConfigured,
     resetPassword,
@@ -228,13 +235,42 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
+      <div
+        className={
+          standalone
+            ? "min-h-screen bg-[#FFFFFF] flex flex-col justify-between px-4 sm:px-6 py-8 overflow-y-auto"
+            : "fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm overflow-y-auto"
+        }
+      >
+        {standalone && (
+          <header className="max-w-5xl mx-auto w-full flex items-center justify-between pb-6 border-b border-[#E2E8F0]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 flex-shrink-0 flex items-center justify-center">
+                <ParkitLogo className="w-full h-full object-contain" />
+              </div>
+              <span className="text-lg font-bold tracking-tight text-[#0F172A]">PARKIT</span>
+            </div>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="text-xs font-medium text-[#475569] hover:text-[#0F172A] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Back</span>
+              </button>
+            )}
+          </header>
+        )}
+
         <motion.div
           initial={{ opacity: 0, scale: 0.98, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.98, y: 12 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
-          className="relative w-full max-w-md bg-[#FFFFFF] rounded-xl border border-[#E2E8F0] shadow-sm overflow-hidden my-auto max-h-[94vh] flex flex-col"
+          className={`relative w-full max-w-md bg-[#FFFFFF] rounded-xl border border-[#E2E8F0] shadow-sm overflow-hidden flex flex-col ${
+            standalone ? "mx-auto my-8" : "my-auto max-h-[94vh]"
+          }`}
         >
           {/* Minimal Card Header */}
           <div className="px-6 pt-5 pb-4 flex items-center justify-between flex-shrink-0">
@@ -245,7 +281,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
               <span className="font-semibold text-base tracking-tight text-[#0F172A]">PARKIT</span>
             </div>
 
-            {user && (
+            {!standalone && onClose && (
               <button
                 type="button"
                 onClick={onClose}
@@ -713,6 +749,13 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
             )}
           </div>
         </motion.div>
+
+        {standalone && (
+          <footer className="max-w-5xl mx-auto w-full pt-6 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#475569]">
+            <span>PARKIT</span>
+            <span>Secured authentication</span>
+          </footer>
+        )}
       </div>
     </AnimatePresence>
   );

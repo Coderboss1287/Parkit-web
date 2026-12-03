@@ -88,9 +88,7 @@ export function AppProvider({ children }) {
   const [authInitialMode, setAuthInitialMode] = useState("signup"); // 'signup' | 'login'
   const [authRedirectMode, setAuthRedirectMode] = useState("purpose_select");
 
-  // Prevent closing AuthModal while user is null (authenticated session required)
   const setShowAuthModal = (nextOpen) => {
-    if (!nextOpen && !user) return;
     setShowAuthModalState(Boolean(nextOpen));
   };
 
