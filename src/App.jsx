@@ -14,7 +14,7 @@ import MyBookingsModal from "./components/MyBookingsModal";
 import AddListingModal from "./components/AddListingModal";
 import ParkitAIModal from "./components/ParkitAIModal";
 
-function AppContent() {
+function AppContent({ isPreloading }) {
   const {
     user,
     authLoading,
@@ -32,7 +32,6 @@ function AppContent() {
   } = useApp();
 
   const { isPasswordRecovery } = useAuth();
-  const [isPreloading, setIsPreloading] = useState(true);
 
   // Enforce mandatory sign-up / sign-in once preloader and authLoading settle and user is null
   useEffect(() => {
@@ -62,12 +61,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] relative selection:bg-[#1D4ED8] selection:text-white">
-      {/* 1. Double Stairs Curtain Reveal Preloader */}
-      {isPreloading && (
-        <DoubleStairsPreloader onComplete={() => setIsPreloading(false)} />
-      )}
-
-      {/* 2. Mode Transition Overlay */}
+      {/* 1. Mode Transition Overlay */}
       <SvgPathTransition isActive={isTransitioning} />
 
       {/* 3. Global Navbar (shown on all pages except full-screen purpose select) */}
@@ -112,11 +106,18 @@ function AppContent() {
 }
 
 export default function App() {
+  const [isPreloading, setIsPreloading] = useState(true);
+
   return (
-    <AuthProvider>
-      <AppProvider>
-        <AppContent />
-      </AppProvider>
-    </AuthProvider>
+    <>
+      {isPreloading && (
+        <DoubleStairsPreloader onComplete={() => setIsPreloading(false)} />
+      )}
+      <AuthProvider>
+        <AppProvider>
+          <AppContent isPreloading={isPreloading} />
+        </AppProvider>
+      </AuthProvider>
+    </>
   );
 }

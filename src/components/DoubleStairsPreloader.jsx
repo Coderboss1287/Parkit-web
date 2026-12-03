@@ -4,9 +4,9 @@ import { motion, useReducedMotion } from "framer-motion";
 const STAIR_COUNT = 5;
 const STAIR_COLUMNS = [0, 1, 2, 3, 4];
 const STAIR_EASE = [0.76, 0, 0.24, 1];
-const BASE_CURTAIN_DELAY = 0.22;
-const STAGGER_STEP = 0.06;
-const CURTAIN_DURATION = 0.62;
+const BASE_CURTAIN_DELAY = 0.20;
+const STAGGER_STEP = 0.05;
+const CURTAIN_DURATION = 0.60;
 
 export default function DoubleStairsPreloader({ onComplete }) {
   const prefersReducedMotion = useReducedMotion();
@@ -21,7 +21,7 @@ export default function DoubleStairsPreloader({ onComplete }) {
   }, [onComplete]);
 
   useEffect(() => {
-    const fallbackMs = prefersReducedMotion ? 260 : 1250;
+    const fallbackMs = prefersReducedMotion ? 260 : 1150;
     const timer = setTimeout(handleFinish, fallbackMs);
     return () => clearTimeout(timer);
   }, [handleFinish, prefersReducedMotion]);
