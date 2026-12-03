@@ -4,7 +4,7 @@
  * and Atomic Slot Concurrency via Supabase PostgREST & Stored Procedures.
  */
 
-import { supabase, isSupabaseConfigured } from "../lib/supabase";
+import { supabase, isSupabaseConfigured, safeInsert } from "../lib/supabase";
 import {
   getGlobalSpatialIndex,
   calculateHaversineDistanceKm
@@ -537,11 +537,7 @@ export const supabaseDataService = {
         status: "active"
       };
 
-      const { data, error } = await supabase
-        .from("listings")
-        .insert(payload)
-        .select()
-        .single();
+      const { data, error } = await safeInsert("listings", payload);
 
       if (error) {
         throw new Error(error.message || "Failed to create space listing.");
@@ -783,38 +779,7 @@ export const supabaseDataService = {
       status: "confirmed"
     };
 
-    let { data, error } = await supabase
-      .from("bookings")
-      .insert([insertPayload])
-      .select()
-      .single();
-
-    if (error && (error.code === "PGRST204" || error.code === "42703" || /column/i.test(error.message || ""))) {
-      const legacyInsertPayload = {
-        user_id: userId,
-        listing_id: spotId,
-        spot_name: spotTitle,
-        spot_address: spotAddress,
-        rental_mode: rentalPlan,
-        booking_date: bookingDate,
-        start_time: startTime,
-        duration_hours: durationHours,
-        vehicle_type: vehicleType,
-        vehicle_number: cleanPlate,
-        payment_method: paymentMethod,
-        payment_status: paymentStatus,
-        transaction_id: transactionId,
-        total_amount: totalAmount,
-        status: "confirmed"
-      };
-      const legacyRes = await supabase
-        .from("bookings")
-        .insert([legacyInsertPayload])
-        .select()
-        .single();
-      data = legacyRes.data;
-      error = legacyRes.error;
-    }
+    const { data, error } = await safeInsert("bookings", insertPayload);
 
     if (error) {
       throw new Error(error.message || "Failed to confirm parking reservation.");
@@ -844,8 +809,8 @@ export const supabaseDataService = {
             { maxLength: 24 }
           ),
           paymentMethod: bookingData.paymentMethod || normalized.paymentMethod,
-          paymentStatus: bookingData.paymentStatus || normalized.paymentStatus,
-          transactionId: bookingData.transactionId || normalized.transactionId,
+          paymentStatus: paymentStatus || normalized.paymentStatus,
+          transactionId: transactionId || normalized.transactionId,
           pinCode: normalized.gatePin || normalized.pinCode || gatePin,
           gatePin: normalized.gatePin || normalized.pinCode || gatePin
         }
@@ -920,11 +885,7 @@ export const supabaseDataService = {
       message_date: "Today"
     };
 
-    const { data, error } = await supabase
-      .from("messages")
-      .insert(payload)
-      .select()
-      .single();
+    const { data, error } = await safeInsert("messages", payload);
 
     if (error) throw new Error(error.message);
     return normalizeMessageRecord(data);
