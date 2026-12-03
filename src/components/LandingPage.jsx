@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { motion } from "framer-motion";
 import {
   Search,
   MapPin,
@@ -63,14 +64,19 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#FFFFFF] overflow-x-clip">
       {/* 1. HERO SECTION */}
-      <section className="bg-white border-b border-slate-200 py-12 sm:py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-5xl mx-auto">
+      <section className="bg-[#FFFFFF] border-b border-[#E2E8F0] py-12 sm:py-20 px-4 sm:px-6 lg:px-8">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
+          className="max-w-5xl mx-auto"
+        >
           <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
-            <h1 className="text-3xl sm:text-5xl font-bold text-slate-900 tracking-tight leading-tight">
+            <h1 className="text-3xl sm:text-5xl font-bold text-[#0F172A] tracking-tight leading-tight">
               Find and reserve verified parking across India.
             </h1>
 
-            <p className="mt-4 text-sm sm:text-base text-slate-600 leading-relaxed">
+            <p className="mt-4 text-sm sm:text-base text-[#475569] leading-relaxed">
               Search real-time availability from local hosts and public parking lots.
             </p>
 
@@ -78,7 +84,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 onClick={() => changeMode("rent_it")}
-                className="px-6 py-3 bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
+                className="px-6 py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Car className="w-4 h-4" strokeWidth={1.75} />
                 <span>Find Parking</span>
@@ -88,7 +94,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 onClick={() => changeMode("give_to_rent")}
-                className="px-6 py-3 bg-white hover:bg-slate-50 text-slate-900 font-medium text-sm rounded-lg border border-slate-300 transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
+                className="px-6 py-3 bg-[#FFFFFF] hover:bg-slate-50 text-[#0F172A] font-medium text-sm rounded-lg border border-[#E2E8F0] transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Building2 className="w-4 h-4 text-emerald-700" strokeWidth={1.75} />
                 <span>List Your Space</span>
@@ -97,17 +103,17 @@ export default function LandingPage() {
           </div>
 
           {/* Location & Time Search Bar */}
-          <div className="max-w-4xl mx-auto bg-slate-50 rounded-xl p-4 sm:p-5 border border-slate-200">
+          <div className="max-w-4xl mx-auto bg-[#F8FAFC] rounded-xl p-4 sm:p-5 border border-[#E2E8F0]">
             <form onSubmit={handleHeroSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+                <label className="block text-xs font-medium text-[#475569] mb-1.5 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[#475569]" strokeWidth={1.75} />
                   <span>City or Hub</span>
                 </label>
                 <select
                   value={locality}
                   onChange={(e) => setLocality(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                  className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8]"
                 >
                   {MAJOR_INDIAN_HUBS.map((loc) => (
                     <option key={loc.name} value={loc.name}>
@@ -118,8 +124,8 @@ export default function LandingPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+                <label className="block text-xs font-medium text-[#475569] mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-[#475569]" strokeWidth={1.75} />
                   <span>Date</span>
                 </label>
                 <input
@@ -127,13 +133,13 @@ export default function LandingPage() {
                   value={date}
                   min={new Date().toISOString().split("T")[0]}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                  className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+                <label className="block text-xs font-medium text-[#475569] mb-1.5 flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-[#475569]" strokeWidth={1.75} />
                   <span>Hours</span>
                 </label>
                 <div className="flex items-center gap-1.5">
@@ -141,14 +147,14 @@ export default function LandingPage() {
                     type="time"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                    className="flex-1 min-w-0 px-2 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-xs font-medium text-[#0F172A] text-center focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8]"
                   />
-                  <span className="text-slate-400 text-xs">–</span>
+                  <span className="text-[#475569] text-xs">–</span>
                   <input
                     type="time"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="flex-1 min-w-0 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                    className="flex-1 min-w-0 px-2 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-xs font-medium text-[#0F172A] text-center focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8]"
                   />
                 </div>
               </div>
@@ -156,7 +162,7 @@ export default function LandingPage() {
               <div className="flex items-end">
                 <button
                   type="submit"
-                  className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-medium text-xs sm:text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium text-xs sm:text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Search className="w-4 h-4" strokeWidth={1.75} />
                   <span>Search Parking</span>
@@ -164,16 +170,22 @@ export default function LandingPage() {
               </div>
             </form>
           </div>
-        </div>
+        </motion.div>
       </section>
 
-      {/* 2. PARKING CATEGORIES */}
+      {/* 2. INTERACTIVE FLOW SHOWCASE (1. Search Location -> 2. Reserve Slot -> 3. Park & Go) */}
+      <ParkingFlowShowcase
+        onFindParking={() => changeMode("rent_it")}
+        onListSpace={() => changeMode("give_to_rent")}
+      />
+
+      {/* 3. PARKING CATEGORIES */}
       <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
         <div className="mb-8">
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
             Parking Categories
           </h2>
-          <p className="text-sm text-slate-600 mt-1">
+          <p className="text-sm text-[#475569] mt-1">
             Browse residential driveways, corporate basements, commercial towers, and public lots.
           </p>
         </div>
@@ -184,24 +196,24 @@ export default function LandingPage() {
               key={cat.id}
               type="button"
               onClick={() => changeMode("rent_it")}
-              className="text-left bg-white rounded-xl p-5 border border-slate-200 hover:border-slate-300 transition-colors duration-150 cursor-pointer flex flex-col justify-between group"
+              className="text-left bg-[#FFFFFF] rounded-xl p-5 border border-[#E2E8F0] hover:border-slate-300 transition-colors duration-150 cursor-pointer flex flex-col justify-between group"
             >
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <Building2 className="w-5 h-5 text-slate-700" strokeWidth={1.75} />
-                  <span className="text-xs font-semibold text-blue-700">
+                  <Building2 className="w-5 h-5 text-[#0F172A]" strokeWidth={1.75} />
+                  <span className="text-xs font-semibold text-[#1D4ED8]">
                     From ₹{cat.baseHourlyPrice}/hr
                   </span>
                 </div>
-                <h3 className="text-sm font-semibold text-slate-900 group-hover:text-blue-700 transition-colors duration-150">
+                <h3 className="text-sm font-semibold text-[#0F172A] group-hover:text-[#1D4ED8] transition-colors duration-150">
                   {cat.name}
                 </h3>
-                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                <p className="text-xs text-[#475569] mt-1.5 leading-relaxed">
                   {cat.description}
                 </p>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-xs font-medium text-slate-500 group-hover:text-slate-900">
+              <div className="pt-3 border-t border-[#E2E8F0] mt-4 flex items-center justify-between text-xs font-medium text-[#475569] group-hover:text-[#0F172A]">
                 <span>Browse category</span>
                 <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </div>
@@ -209,12 +221,6 @@ export default function LandingPage() {
           ))}
         </div>
       </section>
-
-      {/* 3. INTERACTIVE FLOW SHOWCASE (Search -> Reserve -> Park) */}
-      <ParkingFlowShowcase
-        onFindParking={() => changeMode("rent_it")}
-        onListSpace={() => changeMode("give_to_rent")}
-      />
 
       {/* 4. BENEFITS & HOST CTA */}
       <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">

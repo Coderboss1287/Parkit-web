@@ -21,27 +21,27 @@ import {
 const FLOW_STEPS = [
   {
     id: "search",
-    number: "01",
-    label: "Search",
-    title: "Search real-time spaces across India",
+    number: "1",
+    label: "1. Search Location",
+    title: "Search location",
     description:
       "Filter verified host bays and nearby public parking lots by city, landmark, 6-digit PIN code, radius, and amenities.",
     icon: Search
   },
   {
     id: "reserve",
-    number: "02",
-    label: "Reserve",
-    title: "Confirm window and pay transparently",
+    number: "2",
+    label: "2. Reserve Slot",
+    title: "Reserve slot",
     description:
       "Lock your exact arrival window with no double-booking, review an itemized Base Rate and Taxes & Fees summary, and pay via UPI, Card, or at the gate.",
     icon: Calendar
   },
   {
     id: "park",
-    number: "03",
-    label: "Park",
-    title: "Arrive directly with your gate pass",
+    number: "3",
+    label: "3. Park & Go",
+    title: "Park & go",
     description:
       "Navigate straight to the entrance and present your verified 4-digit gate PIN for fast check-in.",
     icon: KeyRound
@@ -81,14 +81,14 @@ export default function ParkingFlowShowcase({ onFindParking, onListSpace }) {
   return (
     <section
       ref={containerRef}
-      className="py-16 px-4 sm:px-6 lg:px-8 bg-[#FFFFFF] border-y border-[#E2E8F0]"
+      className="py-16 px-4 sm:px-6 lg:px-8 bg-[#FFFFFF] border-b border-[#E2E8F0]"
     >
       <div className="max-w-7xl mx-auto">
         {/* Section Header + Flow Progression Indicator */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-8 border-b border-[#E2E8F0]">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
-              From search to parked in three steps
+              Three steps from search to parked
             </h2>
             <p className="text-sm text-[#475569] mt-1.5 max-w-2xl">
               Built for predictable off-street parking across residential complexes, business hubs, and public lots.

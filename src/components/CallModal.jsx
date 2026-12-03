@@ -9,8 +9,9 @@ import {
 export default function CallModal({ isOpen, onClose, listing }) {
   if (!isOpen || !listing) return null;
 
-  const hostPhone = listing.owner?.phone || "+91 98200 12345";
-  const cleanPhone = hostPhone.replace(/[^0-9+]/g, "");
+  const hostPhone = listing.owner?.phone || listing.owner?.maskedPhone || "";
+  const rawDigits = hostPhone.replace(/[^0-9+]/g, "");
+  const hasDialablePhone = Boolean(hostPhone && !hostPhone.includes("X") && !hostPhone.includes("•") && rawDigits.length >= 10);
 
   return (
     <AnimatePresence>
@@ -37,7 +38,7 @@ export default function CallModal({ isOpen, onClose, listing }) {
             <h3 className="text-lg font-semibold text-slate-900">{listing.owner?.name || "Verified Host"}</h3>
             <p className="text-xs text-slate-500 mt-0.5">{listing.owner?.type || "Parking Space Manager"}</p>
             <p className="text-sm font-semibold text-blue-700 mt-2 font-mono">
-              {hostPhone}
+              {hostPhone || "Shared after booking"}
             </p>
           </div>
 
@@ -47,17 +48,35 @@ export default function CallModal({ isOpen, onClose, listing }) {
               <span>Verified host contact</span>
             </div>
             <p className="text-xs leading-relaxed text-slate-500">
-              Calling regarding <strong className="text-slate-700 font-medium">{listing.title}</strong> will open your device phone dialer.
+              {hasDialablePhone ? (
+                <>
+                  Calling regarding <strong className="text-slate-700 font-medium">{listing.title}</strong> will open your device phone dialer.
+                </>
+              ) : (
+                <>
+                  Direct phone details for <strong className="text-slate-700 font-medium">{listing.title}</strong> are unlocked once your booking is confirmed.
+                </>
+              )}
             </p>
           </div>
 
-          <a
-            href={`tel:${cleanPhone}`}
-            className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2"
-          >
-            <Phone className="w-4 h-4" strokeWidth={1.75} />
-            <span>Call Host ({cleanPhone})</span>
-          </a>
+          {hasDialablePhone ? (
+            <a
+              href={`tel:${rawDigits}`}
+              className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg transition-colors duration-150 flex items-center justify-center gap-2"
+            >
+              <Phone className="w-4 h-4" strokeWidth={1.75} />
+              <span>Call Host ({rawDigits})</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white font-medium text-sm rounded-lg transition-colors duration-150 cursor-pointer"
+            >
+              Close
+            </button>
+          )}
         </motion.div>
       </div>
     </AnimatePresence>
