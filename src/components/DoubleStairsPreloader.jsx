@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import ParkitLogo from "./ParkitLogo";
 
 const STAIR_COUNT = 5;
 const STAIR_COLUMNS = [0, 1, 2, 3, 4];
@@ -36,11 +37,16 @@ export default function DoubleStairsPreloader({ onComplete }) {
         animate={{ opacity: 0 }}
         transition={{ duration: 0.22, ease: "easeOut" }}
         onAnimationComplete={handleFinish}
-        className="fixed inset-0 z-[9999] pointer-events-none select-none bg-[#0F172A] flex items-center justify-center"
+        className="fixed inset-0 z-[9999] pointer-events-none select-none bg-[#0F172A] flex items-center justify-center px-6"
       >
-        <span className="text-white tracking-tight font-semibold text-2xl">
-          PARKIT
-        </span>
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 flex-shrink-0 flex items-center justify-center">
+            <ParkitLogo className="w-full h-full object-contain" />
+          </div>
+          <span className="text-5xl sm:text-6xl md:text-7xl font-extrabold tracking-[0.18em] text-white uppercase">
+            PARKIT
+          </span>
+        </div>
       </motion.div>
     );
   }
@@ -92,16 +98,26 @@ export default function DoubleStairsPreloader({ onComplete }) {
         })}
       </div>
 
-      {/* Centered PARKIT Wordmark */}
+      {/* Centered PARKIT Display Wordmark & Logo */}
       <motion.div
         initial={{ opacity: 1 }}
         animate={{ opacity: 0 }}
-        transition={{ duration: 0.32, delay: 0.8, ease: "easeOut" }}
-        className="absolute inset-0 flex items-center justify-center"
+        transition={{ duration: 0.25, delay: 0.78, ease: "easeOut" }}
+        className="absolute inset-0 flex items-center justify-center px-6"
       >
-        <span className="text-white tracking-tight font-semibold text-2xl">
-          PARKIT
-        </span>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
+          className="flex items-center gap-4"
+        >
+          <div className="w-12 h-12 sm:w-14 sm:h-14 flex-shrink-0 flex items-center justify-center">
+            <ParkitLogo className="w-full h-full object-contain" />
+          </div>
+          <span className="text-5xl sm:text-6xl md:text-7xl font-extrabold tracking-[0.18em] text-white uppercase">
+            PARKIT
+          </span>
+        </motion.div>
       </motion.div>
     </div>
   );
