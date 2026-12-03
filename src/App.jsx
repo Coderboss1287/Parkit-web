@@ -20,6 +20,7 @@ function AppContent() {
     user,
     authLoading,
     activeMode,
+    setActiveMode,
     isTransitioning,
     showAuthModal,
     setShowAuthModal,
@@ -78,6 +79,20 @@ function AppContent() {
     setEntryStage("auth");
   };
 
+  const handleIntroListSpace = () => {
+    if (!authLoading && user) {
+      setActiveMode("give_to_rent");
+      setIsPreloading(true);
+      setEntryStage("site");
+      return;
+    }
+
+    if (setAuthRedirectMode) setAuthRedirectMode("give_to_rent");
+    if (setAuthInitialMode) setAuthInitialMode("signup");
+    setShowAuthModal(true);
+    setEntryStage("auth");
+  };
+
   const handleSkipToExplore = () => {
     setShowAuthModal(false);
     setIsPreloading(true);
@@ -91,6 +106,7 @@ function AppContent() {
         isAuthenticated={!!user}
         isAuthLoading={authLoading}
         onContinue={handleIntroContinue}
+        onListSpace={handleIntroListSpace}
         onSkipToExplore={handleSkipToExplore}
       />
     );
