@@ -1,68 +1,20 @@
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   Search,
   MapPin,
   Calendar,
   Clock,
   Car,
-  Home,
   Building2,
-  Briefcase,
-  Building,
-  ShoppingBag,
-  HeartPulse,
-  Ticket,
   ArrowRight,
   ChevronDown,
   Check
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { PARKING_CATEGORIES, MAJOR_INDIAN_HUBS } from "../data/categories";
+import { MAJOR_INDIAN_HUBS } from "../data/categories";
 import ParkingFlowShowcase from "./ParkingFlowShowcase";
-
-const CATEGORY_DOCK_CONFIG = {
-  private: {
-    tabLabel: "Private",
-    icon: Home,
-    perks: ["Gated Driveway", "Direct Host Chat", "Flexible Hours"]
-  },
-  residential: {
-    tabLabel: "Residential",
-    icon: Building2,
-    perks: ["Gated Access", "24/7 CCTV", "Dedicated Visitor Bay"]
-  },
-  office: {
-    tabLabel: "Office",
-    icon: Briefcase,
-    perks: ["Covered Basement", "24/7 CCTV", "Weekday & Weekend Passes"]
-  },
-  commercial: {
-    tabLabel: "Commercial",
-    icon: Building,
-    perks: ["Multi-Level Tower", "Gate Security", "EV Bays Available"]
-  },
-  mall: {
-    tabLabel: "Mall",
-    icon: ShoppingBag,
-    perks: ["Covered Canopy", "Fast Entry Lanes", "Valet & Self-Park"]
-  },
-  hospital: {
-    tabLabel: "Hospital",
-    icon: HeartPulse,
-    perks: ["Priority Proximity", "Step-Free Access", "24/7 Attendant"]
-  },
-  event: {
-    tabLabel: "Event",
-    icon: Ticket,
-    perks: ["Guaranteed Slot Hold", "Managed Exit Flow", "Fixed Hourly Rate"]
-  },
-  other: {
-    tabLabel: "Public & Other",
-    icon: MapPin,
-    perks: ["Transit Proximity", "Open & Paved Lots", "All Vehicle Sizes"]
-  }
-};
+import CategoryExpandStack from "./CategoryExpandStack";
 
 const FAQ_ITEMS = [
   {
@@ -94,22 +46,7 @@ export default function LandingPage() {
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("13:00");
-  const [activeCategoryId, setActiveCategoryId] = useState("private");
   const [openFaq, setOpenFaq] = useState(0);
-
-  const enrichedCategories = PARKING_CATEGORIES.map((cat) => {
-    const meta = CATEGORY_DOCK_CONFIG[cat.id] || {};
-    return {
-      ...cat,
-      tabLabel: meta.tabLabel || cat.shortName || cat.name,
-      icon: meta.icon || Building2,
-      perks: meta.perks || ["Verified Location", "Upfront Pricing"]
-    };
-  });
-
-  const activeCategory =
-    enrichedCategories.find((cat) => cat.id === activeCategoryId) || enrichedCategories[0];
-  const ActiveCategoryIcon = activeCategory?.icon || Building2;
 
   const handleHeroSearch = (e) => {
     e.preventDefault();
@@ -250,111 +187,13 @@ export default function LandingPage() {
         onListSpace={() => changeMode("give_to_rent")}
       />
 
-      {/* 3. PARKING CATEGORIES (Interactive Horizontal Dock + Spotlight) */}
-      <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="mb-6">
-          <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
-            Parking Categories
-          </h2>
-          <p className="text-sm text-[#475569] mt-1">
-            Browse residential driveways, corporate basements, commercial towers, and public lots.
-          </p>
-        </div>
-
-        {/* Horizontal Interactive Dock */}
-        <div
-          role="tablist"
-          aria-label="Parking categories"
-          className="flex items-center gap-2 overflow-x-auto pb-2 md:flex-wrap md:overflow-visible md:pb-0"
-        >
-          {enrichedCategories.map((cat) => {
-            const Icon = cat.icon;
-            const isActive = cat.id === activeCategory.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveCategoryId(cat.id)}
-                className={`relative px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap flex-shrink-0 transition-colors duration-150 cursor-pointer border ${
-                  isActive
-                    ? "border-[#0F172A] text-white"
-                    : "bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:border-slate-300"
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="parkit-category-dock-active"
-                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-[7px] bg-[#0F172A]"
-                  />
-                )}
-                <Icon className="relative z-10 w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
-                <span className="relative z-10">{cat.tabLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Single Clean Spotlight Bar */}
-        <div className="mt-4 rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-6">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeCategory.id}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.16, ease: "easeOut" }}
-              className="flex flex-col lg:flex-row lg:items-center justify-between gap-6"
-            >
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-center text-[#0F172A] flex-shrink-0">
-                    <ActiveCategoryIcon className="w-4 h-4" strokeWidth={1.75} />
-                  </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight">
-                    {activeCategory.name}
-                  </h3>
-                  <span className="px-2.5 py-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#1D4ED8] tabular-nums">
-                    From ₹{activeCategory.baseHourlyPrice}/hr
-                  </span>
-                </div>
-
-                <p className="text-sm text-[#475569] leading-relaxed">
-                  {activeCategory.description}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  {activeCategory.perks.map((perk) => (
-                    <span
-                      key={perk}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-medium text-[#0F172A]"
-                    >
-                      <Check className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" strokeWidth={2} />
-                      <span>{perk}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center lg:pl-6 lg:border-l lg:border-[#E2E8F0] flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (setSelectedCategoryFilter) setSelectedCategoryFilter(activeCategory.id);
-                    changeMode("rent_it");
-                  }}
-                  className="w-full sm:w-auto px-5 py-3 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-150 cursor-pointer"
-                >
-                  <span>Explore {activeCategory.tabLabel}</span>
-                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-                </button>
-              </div>
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </section>
+      {/* 3. PARKING CATEGORIES (Minimal Card Expand Stack) */}
+      <CategoryExpandStack
+        onExploreCategory={(categoryId) => {
+          if (setSelectedCategoryFilter) setSelectedCategoryFilter(categoryId);
+          changeMode("rent_it");
+        }}
+      />
 
       {/* 4. BENEFITS & HOST CTA */}
       <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
