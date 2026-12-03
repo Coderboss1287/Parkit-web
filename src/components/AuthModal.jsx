@@ -481,7 +481,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                             setFormData({ ...formData, name: e.target.value });
                             if (errorMessage) setErrorMessage("");
                           }}
-                          placeholder="Full name"
+                          placeholder=""
                           className="w-full pl-9 pr-3 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8] transition-colors duration-150 disabled:opacity-60"
                         />
                       </div>
@@ -508,7 +508,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                             setFormData({ ...formData, email: e.target.value });
                             if (errorMessage) setErrorMessage("");
                           }}
-                          placeholder="name@gmail.com"
+                          placeholder=""
                           className="w-full pl-9 pr-3 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8] transition-colors duration-150 disabled:opacity-60"
                         />
                       </div>
@@ -547,7 +547,7 @@ export default function AuthModal({ isOpen, onClose, initialMode }) {
                             setFormData({ ...formData, password: e.target.value });
                             if (errorMessage) setErrorMessage("");
                           }}
-                          placeholder="Min 6 characters"
+                          placeholder="min 6 characters"
                           className="w-full pl-9 pr-10 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8] transition-colors duration-150 disabled:opacity-60"
                         />
                         <button
