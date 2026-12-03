@@ -93,9 +93,19 @@ export function AppProvider({ children }) {
   };
 
   // Double-stairs page transition trigger state
+  const MODE_SWITCH_DELAY_MS = 350;
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [transitionKey, setTransitionKey] = useState(0);
   const latestTransitionKeyRef = React.useRef(0);
+  const modeSwitchTimerRef = React.useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (modeSwitchTimerRef.current) {
+        clearTimeout(modeSwitchTimerRef.current);
+      }
+    };
+  }, []);
 
   const triggerModeTransition = React.useCallback(() => {
     const nextKey = latestTransitionKeyRef.current + 1;
@@ -458,7 +468,7 @@ export function AppProvider({ children }) {
     } catch {}
   }, [messages, userId]);
 
-  // Route Protection & Instant Mode Switch Behind Double-Stairs Curtain
+  // Route Protection & Synced Mode Switch Behind Double-Stairs Curtain
   const changeMode = (newMode, options = {}) => {
     const { bypassAuthGate = false } = options;
     if (newMode === activeMode) return;
@@ -476,10 +486,16 @@ export function AppProvider({ children }) {
     }
 
     triggerModeTransition();
-    setActiveMode(newMode);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "instant" });
+    if (modeSwitchTimerRef.current) {
+      clearTimeout(modeSwitchTimerRef.current);
     }
+    modeSwitchTimerRef.current = setTimeout(() => {
+      modeSwitchTimerRef.current = null;
+      setActiveMode(newMode);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+    }, MODE_SWITCH_DELAY_MS);
   };
 
   // Auth actions (Supabase Cloud Auth with Local Fallback)
