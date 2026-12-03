@@ -4,9 +4,9 @@ import { motion, useReducedMotion } from "framer-motion";
 const STAIR_COUNT = 5;
 const STAIR_COLUMNS = [0, 1, 2, 3, 4];
 const STAIR_EASE = [0.76, 0, 0.24, 1];
-const BASE_CURTAIN_DELAY = 0.20;
+const BASE_CURTAIN_DELAY = 0.14;
 const STAGGER_STEP = 0.05;
-const CURTAIN_DURATION = 0.60;
+const CURTAIN_DURATION = 0.56;
 
 export default function DoubleStairsPreloader({ onComplete }) {
   const prefersReducedMotion = useReducedMotion();
@@ -21,7 +21,7 @@ export default function DoubleStairsPreloader({ onComplete }) {
   }, [onComplete]);
 
   useEffect(() => {
-    const fallbackMs = prefersReducedMotion ? 260 : 1150;
+    const fallbackMs = prefersReducedMotion ? 260 : 1050;
     const timer = setTimeout(handleFinish, fallbackMs);
     return () => clearTimeout(timer);
   }, [handleFinish, prefersReducedMotion]);
@@ -96,7 +96,7 @@ export default function DoubleStairsPreloader({ onComplete }) {
       <motion.div
         initial={{ opacity: 1 }}
         animate={{ opacity: 0 }}
-        transition={{ duration: 0.25, delay: 0.16, ease: "easeOut" }}
+        transition={{ duration: 0.22, delay: 0.10, ease: "easeOut" }}
         className="absolute inset-0 flex items-center justify-center"
       >
         <span className="text-white tracking-tight font-semibold text-2xl">

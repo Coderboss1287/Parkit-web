@@ -92,8 +92,25 @@ export function AppProvider({ children }) {
     setShowAuthModalState(Boolean(nextOpen));
   };
 
-  // Page transition trigger
+  // Double-stairs page transition trigger state
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [transitionKey, setTransitionKey] = useState(0);
+  const latestTransitionKeyRef = React.useRef(0);
+
+  const triggerModeTransition = React.useCallback(() => {
+    const nextKey = latestTransitionKeyRef.current + 1;
+    latestTransitionKeyRef.current = nextKey;
+    setTransitionKey(nextKey);
+    setIsTransitioning(true);
+    return nextKey;
+  }, []);
+
+  const clearModeTransition = React.useCallback((completedKey = null) => {
+    if (completedKey !== null && completedKey !== latestTransitionKeyRef.current) {
+      return;
+    }
+    setIsTransitioning(false);
+  }, []);
 
   // Listings state with persistence
   const [listings, setListings] = useState(() => {
@@ -441,7 +458,7 @@ export function AppProvider({ children }) {
     } catch {}
   }, [messages, userId]);
 
-  // Route Protection & Mode Transition
+  // Route Protection & Instant Mode Switch Behind Double-Stairs Curtain
   const changeMode = (newMode, options = {}) => {
     const { bypassAuthGate = false } = options;
     if (newMode === activeMode) return;
@@ -458,13 +475,11 @@ export function AppProvider({ children }) {
       return;
     }
 
-    setIsTransitioning(true);
-    setTimeout(() => {
-      setActiveMode(newMode);
-    }, 400);
-    setTimeout(() => {
-      setIsTransitioning(false);
-    }, 900);
+    triggerModeTransition();
+    setActiveMode(newMode);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
   };
 
   // Auth actions (Supabase Cloud Auth with Local Fallback)
@@ -982,7 +997,11 @@ export function AppProvider({ children }) {
         activeMode,
         setActiveMode,
         changeMode,
+        switchModeWithTransition: changeMode,
         isTransitioning,
+        transitionKey,
+        triggerModeTransition,
+        clearModeTransition,
         showAuthModal,
         setShowAuthModal,
         authInitialMode,

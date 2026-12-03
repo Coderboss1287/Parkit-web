@@ -3,7 +3,6 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
-import SvgPathTransition from "./components/SvgPathTransition";
 import OpeningIntro from "./components/OpeningIntro";
 import DoubleStairsPreloader from "./components/DoubleStairsPreloader";
 import AuthModal from "./components/AuthModal";
@@ -22,6 +21,9 @@ function AppContent() {
     activeMode,
     setActiveMode,
     isTransitioning,
+    transitionKey,
+    triggerModeTransition,
+    clearModeTransition,
     showAuthModal,
     setShowAuthModal,
     setAuthInitialMode,
@@ -36,7 +38,6 @@ function AppContent() {
 
   const { isPasswordRecovery } = useAuth();
   const [entryStage, setEntryStage] = useState("intro"); // 'intro' | 'auth' | 'site'
-  const [isPreloading, setIsPreloading] = useState(false);
 
   useEffect(() => {
     if (isPasswordRecovery) {
@@ -48,7 +49,9 @@ function AppContent() {
 
     if (entryStage === "auth" && !authLoading && user) {
       setShowAuthModal(false);
-      setIsPreloading(true);
+      if (!isTransitioning) {
+        triggerModeTransition();
+      }
       setEntryStage("site");
       return;
     }
@@ -61,6 +64,8 @@ function AppContent() {
     entryStage,
     authLoading,
     user,
+    isTransitioning,
+    triggerModeTransition,
     showAuthModal,
     setAuthInitialMode,
     setShowAuthModal
@@ -68,7 +73,7 @@ function AppContent() {
 
   const handleIntroContinue = () => {
     if (!authLoading && user) {
-      setIsPreloading(true);
+      triggerModeTransition();
       setEntryStage("site");
       return;
     }
@@ -82,7 +87,7 @@ function AppContent() {
   const handleIntroListSpace = () => {
     if (!authLoading && user) {
       setActiveMode("give_to_rent");
-      setIsPreloading(true);
+      triggerModeTransition();
       setEntryStage("site");
       return;
     }
@@ -95,7 +100,8 @@ function AppContent() {
 
   const handleSkipToExplore = () => {
     setShowAuthModal(false);
-    setIsPreloading(true);
+    setActiveMode("landing");
+    triggerModeTransition();
     setEntryStage("site");
   };
 
@@ -130,15 +136,15 @@ function AppContent() {
     );
   }
 
-  // Stage 3: Double Stairs Preloader Reveal + Main Application
+  // Stage 3: Double Stairs Preloader Reveal + Mode-Switch Curtain Overlay
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] relative selection:bg-[#1D4ED8] selection:text-white">
-      {isPreloading && (
-        <DoubleStairsPreloader onComplete={() => setIsPreloading(false)} />
+      {isTransitioning && (
+        <DoubleStairsPreloader
+          key={transitionKey}
+          onComplete={() => clearModeTransition(transitionKey)}
+        />
       )}
-
-      {/* Mode Transition Overlay */}
-      <SvgPathTransition isActive={isTransitioning} />
 
       {/* Global Navbar (shown on all pages except full-screen purpose select) */}
       {activeMode !== "purpose_select" && <Navbar />}
