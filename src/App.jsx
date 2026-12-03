@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
-import { AnimatePresence } from "framer-motion";
+import React, { useState, useEffect } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import SvgPathTransition from "./components/SvgPathTransition";
-import CinematicIntro from "./components/CinematicIntro";
+import DoubleStairsPreloader from "./components/DoubleStairsPreloader";
 import AuthModal from "./components/AuthModal";
 import PurposeSelection from "./components/PurposeSelection";
 import LandingPage from "./components/LandingPage";
@@ -20,12 +19,10 @@ function AppContent() {
     user,
     authLoading,
     activeMode,
-    changeMode,
     isTransitioning,
     showAuthModal,
     setShowAuthModal,
     setAuthInitialMode,
-    setAuthRedirectMode,
     showMyBookings,
     setShowMyBookings,
     showAddListing,
@@ -35,19 +32,9 @@ function AppContent() {
   } = useApp();
 
   const { isPasswordRecovery } = useAuth();
+  const [isPreloading, setIsPreloading] = useState(true);
 
-  const chosenAuthModeRef = useRef("signup");
-  const pendingModeRef = useRef(null);
-
-  const [hasCompletedIntro, setHasCompletedIntro] = useState(() => {
-    try {
-      return sessionStorage.getItem("parkit_intro_done") === "true";
-    } catch {
-      return false;
-    }
-  });
-
-  // Enforce mandatory sign-up / sign-in once authLoading settles and user is null
+  // Enforce mandatory sign-up / sign-in once preloader and authLoading settle and user is null
   useEffect(() => {
     if (isPasswordRecovery) {
       if (setAuthInitialMode) setAuthInitialMode("recovery");
@@ -55,16 +42,9 @@ function AppContent() {
       return;
     }
 
-    if (!authLoading && user && hasCompletedIntro && pendingModeRef.current) {
-      const nextMode = pendingModeRef.current;
-      pendingModeRef.current = null;
-      changeMode(nextMode);
-      return;
-    }
-
-    if (!authLoading && !user && hasCompletedIntro) {
+    if (!authLoading && !user && !isPreloading) {
       if (!showAuthModal) {
-        if (setAuthInitialMode) setAuthInitialMode(chosenAuthModeRef.current || "signup");
+        if (setAuthInitialMode) setAuthInitialMode("signup");
         setShowAuthModal(true);
       }
     } else if (user && showAuthModal && !isPasswordRecovery) {
@@ -74,44 +54,18 @@ function AppContent() {
     isPasswordRecovery,
     authLoading,
     user,
-    hasCompletedIntro,
+    isPreloading,
     showAuthModal,
     setAuthInitialMode,
-    setShowAuthModal,
-    changeMode
+    setShowAuthModal
   ]);
-
-  const handleCompleteIntro = (targetMode = "rent_it", preferredAuthMode = "signup") => {
-    chosenAuthModeRef.current = preferredAuthMode;
-    try {
-      sessionStorage.setItem("parkit_intro_done", "true");
-    } catch { }
-    setHasCompletedIntro(true);
-
-    if (setAuthRedirectMode) {
-      setAuthRedirectMode(targetMode);
-    }
-
-    if (!authLoading) {
-      if (!user) {
-        if (setAuthInitialMode) setAuthInitialMode(preferredAuthMode);
-        setShowAuthModal(true);
-      } else {
-        changeMode(targetMode);
-      }
-    } else {
-      pendingModeRef.current = targetMode;
-    }
-  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] relative selection:bg-[#1D4ED8] selection:text-white">
-      {/* 1. Editorial Opening Page */}
-      <AnimatePresence mode="wait">
-        {!hasCompletedIntro && (
-          <CinematicIntro key="opening-view" onComplete={handleCompleteIntro} />
-        )}
-      </AnimatePresence>
+      {/* 1. Double Stairs Curtain Reveal Preloader */}
+      {isPreloading && (
+        <DoubleStairsPreloader onComplete={() => setIsPreloading(false)} />
+      )}
 
       {/* 2. Mode Transition Overlay */}
       <SvgPathTransition isActive={isTransitioning} />

@@ -22,7 +22,8 @@ const FLOW_STEPS = [
   {
     id: "search",
     number: "1",
-    label: "1. Search Location",
+    shortLabel: "Search Location",
+    label: "Step 1 · Search Location",
     title: "Search location",
     description:
       "Filter verified host bays and nearby public parking lots by city, landmark, 6-digit PIN code, radius, and amenities.",
@@ -31,7 +32,8 @@ const FLOW_STEPS = [
   {
     id: "reserve",
     number: "2",
-    label: "2. Reserve Slot",
+    shortLabel: "Reserve Slot",
+    label: "Step 2 · Reserve Slot",
     title: "Reserve slot",
     description:
       "Lock your exact arrival window with no double-booking, review an itemized Base Rate and Taxes & Fees summary, and pay via UPI, Card, or at the gate.",
@@ -40,7 +42,8 @@ const FLOW_STEPS = [
   {
     id: "park",
     number: "3",
-    label: "3. Park & Go",
+    shortLabel: "Park & Go",
+    label: "Step 3 · Park & Go",
     title: "Park & go",
     description:
       "Navigate straight to the entrance and present your verified 4-digit gate PIN for fast check-in.",
@@ -111,7 +114,7 @@ export default function ParkingFlowShowcase({ onFindParking, onListSpace }) {
                       : "bg-[#FFFFFF] text-[#475569] border-[#E2E8F0] hover:text-[#0F172A]"
                   }`}
                 >
-                  {step.label}
+                  {step.number}. {step.shortLabel}
                 </button>
                 {idx < FLOW_STEPS.length - 1 && (
                   <ArrowRight className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
@@ -168,7 +171,7 @@ export default function ParkingFlowShowcase({ onFindParking, onListSpace }) {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#475569] tabular-nums">
-                            {step.number} · {step.label}
+                            {step.label}
                           </span>
                         </div>
                         <h3 className="text-sm font-semibold text-[#0F172A] mt-1">
@@ -212,7 +215,7 @@ export default function ParkingFlowShowcase({ onFindParking, onListSpace }) {
                   <span className="font-semibold text-[#1D4ED8] tabular-nums">
                     Step {activeStep.number}
                   </span>
-                  <span className="text-[#475569]">· {activeStep.label}</span>
+                  <span className="text-[#475569]">· {activeStep.shortLabel}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
