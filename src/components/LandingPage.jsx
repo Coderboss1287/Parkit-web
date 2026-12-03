@@ -64,7 +64,7 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#FFFFFF] overflow-x-clip">
       {/* 1. HERO SECTION */}
-      <section className="bg-[#FFFFFF] border-b border-[#E2E8F0] py-12 sm:py-20 px-4 sm:px-6 lg:px-8">
+      <section className="bg-[#FFFFFF] border-b border-[#E2E8F0] py-10 sm:py-14 px-4 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
