@@ -91,7 +91,6 @@ export default function InteractiveMap({
 
     const baseOpts = {
       attribution: styleObj.attribution,
-      className: styleObj.id === "streets" ? "parkit-gmaps-tiles" : "",
       maxNativeZoom: styleObj.maxNativeZoom || 19,
       maxZoom: styleObj.maxZoom || 20,
       zIndex: 1
@@ -102,7 +101,7 @@ export default function InteractiveMap({
 
     tileLayerRef.current = L.tileLayer(styleObj.url, baseOpts).addTo(map);
 
-    // Hybrid reference labels (e.g., Satellite road/place names & Dark road network)
+    // Hybrid reference labels (Light Gray Reference in Streets mode, Satellite boundaries, Dark road network)
     if (styleObj.overlayUrl) {
       tileOverlayRef.current = L.tileLayer(styleObj.overlayUrl, {
         maxNativeZoom: styleObj.maxNativeZoom || 19,
@@ -111,9 +110,11 @@ export default function InteractiveMap({
       }).addTo(map);
     }
 
+    map.getContainer().classList.toggle("mode-streets", styleObj.id === "streets");
+
     const tilePane = map.getPane("tilePane");
     if (tilePane) {
-      tilePane.style.filter = styleObj.filter || "none";
+      tilePane.style.filter = styleObj.filter && styleObj.filter !== "none" ? styleObj.filter : "";
     }
   };
 
@@ -236,14 +237,15 @@ export default function InteractiveMap({
     const userPulsingIcon = L.divIcon({
       className: "custom-pulsing-user-marker",
       html: `
-        <div class="relative flex items-center justify-center w-7 h-7 pointer-events-none">
-          <span class="relative w-4 h-4 rounded-full ${isLive ? "bg-blue-700 ring-4 ring-blue-700/20" : "bg-slate-900 ring-4 ring-slate-900/15"} border-2 border-white shadow-sm flex items-center justify-center">
+        <div class="relative flex items-center justify-center w-8 h-8 pointer-events-none">
+          <span class="absolute w-7 h-7 rounded-full bg-[#2563EB]/25 animate-ping"></span>
+          <span class="relative w-4 h-4 rounded-full bg-[#2563EB] ${isLive ? "ring-4 ring-[#2563EB]/25" : "ring-4 ring-[#2563EB]/15"} border-2 border-white shadow-sm flex items-center justify-center">
             <span class="w-1.5 h-1.5 rounded-full bg-white"></span>
           </span>
         </div>
       `,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14]
+      iconSize: [32, 32],
+      iconAnchor: [16, 16]
     });
 
     userMarkerRef.current = L.marker([locCoords.lat, locCoords.lng], {
@@ -709,7 +711,12 @@ export default function InteractiveMap({
   return (
     <div className="relative z-0 w-full h-full min-h-[500px] rounded-lg overflow-hidden border border-slate-200 bg-slate-100 flex flex-col">
       {/* Map Container */}
-      <div ref={mapContainerRef} className="w-full h-full min-h-[500px] flex-1 z-0" />
+      <div
+        ref={mapContainerRef}
+        className={`w-full h-full min-h-[500px] flex-1 z-0 ${
+          currentStyle === "streets" ? "mode-streets" : ""
+        }`}
+      />
 
       {/* Top Bar Controls: Styles, POI Scanners & GPS */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
@@ -1025,7 +1032,7 @@ export default function InteractiveMap({
                 onClick={() => onToggleSave(selectedListing.id)}
                 className={`p-1.5 rounded-lg border transition-colors duration-150 cursor-pointer ${
                   Array.isArray(savedSpotIds) && savedSpotIds.includes(selectedListing.id)
-                    ? "bg-amber-50 border-amber-300 text-amber-700"
+                    ? "bg-blue-50 border-blue-200 text-[#1D4ED8]"
                     : "bg-white border-slate-200 text-slate-500 hover:text-[#0F172A] hover:bg-slate-50"
                 }`}
                 title="Save parking spot"

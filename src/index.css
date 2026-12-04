@@ -45,12 +45,15 @@
   font-family: inherit;
   border-radius: 0.5rem;
   z-index: 0;
-  background-color: #F1F5F9;
+  background-color: #EEF4F8;
 }
 
-/* Shift Esri World Street Map palette into crisp white, mint-green & soft sky-blue */
-.parkit-gmaps-tiles {
-  filter: hue-rotate(12deg) saturate(0.82) brightness(1.04) contrast(1.03);
+.leaflet-container.mode-streets {
+  background: #eef4f8 !important;
+}
+
+.leaflet-container.mode-streets .leaflet-tile-pane {
+  filter: contrast(1.06) brightness(1.01) saturate(1.25) hue-rotate(-8deg);
 }
 
 .leaflet-bottom.leaflet-right {

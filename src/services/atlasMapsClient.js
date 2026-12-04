@@ -261,6 +261,17 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 const STREETS_STYLE = {
   id: "streets",
   name: "Streets",
+  url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+  filter: "none",
+  attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, OpenStreetMap contributors',
+  maxNativeZoom: 16,
+  maxZoom: 20
+};
+
+const VOYAGER_LEGACY_STYLE = {
+  id: "voyager",
+  name: "Streets",
   url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
   overlayUrl: null,
   filter: "none",
@@ -283,7 +294,7 @@ const TERRAIN_STYLE = {
 
 export const ATLAS_MAP_STYLES = {
   streets: STREETS_STYLE,
-  voyager: STREETS_STYLE,
+  voyager: VOYAGER_LEGACY_STYLE,
   terrain: TERRAIN_STYLE,
   topo: TERRAIN_STYLE,
   satellite: {
