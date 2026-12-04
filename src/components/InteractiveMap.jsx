@@ -155,23 +155,6 @@ export default function InteractiveMap({
       tileLayerRef.current = null;
     }
 
-    const createResilientTileLayer = (url, opts) => {
-      const layer = L.tileLayer(url, {
-        ...opts,
-        crossOrigin: "anonymous"
-      });
-      layer.on("tileerror", (ev) => {
-        const tile = ev?.tile;
-        if (tile && !tile.dataset.corsFallbackApplied) {
-          tile.dataset.corsFallbackApplied = "1";
-          tile.removeAttribute("crossorigin");
-          const currentSrc = tile.src;
-          if (currentSrc) tile.src = currentSrc;
-        }
-      });
-      return layer;
-    };
-
     const baseOpts = {
       attribution: styleObj.attribution,
       maxNativeZoom: styleObj.maxNativeZoom || 17,
@@ -182,7 +165,7 @@ export default function InteractiveMap({
       baseOpts.subdomains = styleObj.subdomains;
     }
 
-    tileLayerRef.current = createResilientTileLayer(styleObj.url, baseOpts).addTo(map);
+    tileLayerRef.current = L.tileLayer(styleObj.url, baseOpts).addTo(map);
 
     // Hybrid reference overlays (toggled cleanly by the Layers Drawer Labels checkbox)
     const overlayList = Array.isArray(styleObj.overlayUrls)
@@ -194,9 +177,10 @@ export default function InteractiveMap({
     if (labelsEnabled && overlayList.length > 0) {
       const ovMaxNative = styleObj.overlayMaxNativeZoom || Math.min(styleObj.maxNativeZoom || 17, 17);
       tileOverlaysRef.current = overlayList.map((ovUrl, idx) =>
-        createResilientTileLayer(ovUrl, {
+        L.tileLayer(ovUrl, {
           maxNativeZoom: ovMaxNative,
           maxZoom: styleObj.maxZoom || 20,
+          opacity: 0.95,
           zIndex: 2 + idx
         }).addTo(map)
       );
@@ -206,9 +190,13 @@ export default function InteractiveMap({
     container.classList.remove("mode-streets", "mode-terrain", "mode-satellite", "mode-dark");
     container.classList.add(`mode-${styleObj.id || "streets"}`);
 
+    // Apply CSS tint strictly on Default (.mode-streets); clear on Satellite, Terrain, and Night mode
     const tilePane = map.getPane("tilePane");
     if (tilePane) {
-      tilePane.style.filter = styleObj.filter && styleObj.filter !== "none" ? styleObj.filter : "";
+      tilePane.style.filter =
+        styleObj.id !== "streets" && styleObj.filter && styleObj.filter !== "none"
+          ? styleObj.filter
+          : "";
     }
   };
 
@@ -222,6 +210,7 @@ export default function InteractiveMap({
     const map = L.map(mapContainerRef.current, {
       center: [initialLat, initialLng],
       zoom: 13,
+      maxZoom: 20,
       zoomControl: false,
       attributionControl: false
     });
