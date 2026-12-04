@@ -1,17 +1,39 @@
+import datetime
+import re
 import httpx
-from fastapi import APIRouter, Depends, Query, HTTPException, status
+from fastapi import APIRouter, Depends, Path, Query, HTTPException, status
 from fastapi.responses import Response
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.cache import get_cached_response, set_cached_response
 from app.security import verify_api_key
 from app.schemas import TrafficIncidentsResponse
 from app.config import settings
 
 router = APIRouter(prefix="/v1/traffic", tags=["Live Traffic Engine (TomTom Adapter)"])
 
+BBOX_REGEX = re.compile(r"^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$")
+_tomtom_quota_tracker = {"date": None, "count": 0}
+
+
+def _check_and_increment_tomtom_quota():
+    today = datetime.date.today().isoformat()
+    if _tomtom_quota_tracker["date"] != today:
+        _tomtom_quota_tracker["date"] = today
+        _tomtom_quota_tracker["count"] = 0
+    if _tomtom_quota_tracker["count"] >= settings.MAX_TOMTOM_REQUESTS_PER_DAY:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Daily external traffic API quota reached. Please try again tomorrow."
+        )
+    _tomtom_quota_tracker["count"] += 1
+
+
 @router.get("/flow/{z}/{x}/{y}")
 async def get_traffic_flow_tile(
-    z: int,
-    x: int,
-    y: int,
+    z: int = Path(..., ge=0, le=22),
+    x: int = Path(..., ge=0),
+    y: int = Path(..., ge=0),
     _=Depends(verify_api_key)
 ):
     if not settings.TOMTOM_API_KEY:
@@ -19,40 +41,51 @@ async def get_traffic_flow_tile(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "error": "CREDENTIALS_NOT_CONFIGURED",
-                "message": "TomTom Traffic Flow API key is not configured. Please set TOMTOM_API_KEY in backend/.env to view real-time traffic congestion layers.",
+                "message": "TomTom Traffic Flow API key is not configured.",
                 "provider": "TomTom Traffic Flow API"
             }
         )
 
-    url = f"https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key={settings.TOMTOM_API_KEY}"
+    _check_and_increment_tomtom_quota()
+    url = f"https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png"
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(url)
+            resp = await client.get(url, params={"key": settings.TOMTOM_API_KEY})
             if resp.status_code == 200:
                 return Response(content=resp.content, media_type="image/png")
-            raise HTTPException(status_code=resp.status_code, detail=resp.text)
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail=f"TomTom flow error: {str(exc)}")
+            raise HTTPException(status_code=502, detail="Traffic tile provider returned an error")
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Upstream traffic tile provider unreachable")
 
 @router.get("/incidents", response_model=TrafficIncidentsResponse)
 async def get_traffic_incidents(
     bbox: str = Query(..., description="minLon,minLat,maxLon,maxLat"),
+    db: Session = Depends(get_db),
     _=Depends(verify_api_key)
 ):
+    if not BBOX_REGEX.match(bbox.strip()):
+        raise HTTPException(status_code=400, detail="Invalid bbox format. Expected minLon,minLat,maxLon,maxLat")
+
     if not settings.TOMTOM_API_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "error": "CREDENTIALS_NOT_CONFIGURED",
-                "message": "TomTom Traffic Incidents API key is not configured. Please set TOMTOM_API_KEY in backend/.env to query real-time accidents, jams, and road closures.",
+                "message": "TomTom Traffic Incidents API key is not configured.",
                 "provider": "TomTom Traffic Incidents API"
             }
         )
 
+    cache_key = f"traffic:incidents:{bbox.strip()}"
+    cached = get_cached_response(db, cache_key)
+    if cached is not None:
+        return cached
+
+    _check_and_increment_tomtom_quota()
     url = "https://api.tomtom.com/traffic/services/5/incidentDetails"
     params = {
         "key": settings.TOMTOM_API_KEY,
-        "bbox": bbox,
+        "bbox": bbox.strip(),
         "fields": "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description}}}}"
     }
 
@@ -60,10 +93,10 @@ async def get_traffic_incidents(
         async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.get(url, params=params)
             if resp.status_code != 200:
-                raise HTTPException(status_code=resp.status_code, detail=resp.text)
+                raise HTTPException(status_code=502, detail="Traffic incidents provider returned an error")
             data = resp.json()
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail=f"TomTom incidents error: {str(exc)}")
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Upstream traffic incidents provider unreachable")
 
     incidents = []
     for inc in data.get("incidents", []):
@@ -82,9 +115,11 @@ async def get_traffic_incidents(
             "coordinates": coords
         })
 
-    return {
+    result = {
         "incidents": incidents,
-        "bbox": bbox,
+        "bbox": bbox.strip(),
         "provider": "TomTom Traffic API"
     }
+    set_cached_response(db, cache_key, "traffic", result, settings.CACHE_TTL_TRAFFIC_SECONDS)
+    return result
 

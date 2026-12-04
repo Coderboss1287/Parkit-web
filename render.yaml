@@ -10,6 +10,8 @@ services:
         value: production
       - key: ATLAS_SECRET_KEY
         generateValue: true
+      - key: ADMIN_SECRET_KEY
+        generateValue: true
       - key: DEFAULT_DEMO_KEY
-        value: atlas_live_demo_key_9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c
+        sync: false
 

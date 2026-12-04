@@ -8,8 +8,13 @@ pnpm-debug.log*
 # Python
 __pycache__/
 *.py[cod]
+*.pyc
 backend/venv/
 backend/**/__pycache__/
+
+# Frontend Dependencies & Build Artifacts
+node_modules/
+dist/
 
 # Editor & OS
 .DS_Store
@@ -17,7 +22,10 @@ Thumbs.db
 .vscode/
 .idea/
 
-# SQLite WAL & Backups
+# SQLite Databases & Backups
+*.db
+*.sqlite
+*.sqlite3
 *.db-wal
 *.db-shm
 backend/backups/
@@ -27,6 +35,7 @@ backend/backups/
 # Environment & Secrets
 .env
 .env.*
+backend/.env
 !.env.example
 
 

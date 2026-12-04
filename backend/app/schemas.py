@@ -1,5 +1,15 @@
+import math
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _validate_coord_pair(coord: List[float], field_name: str) -> List[float]:
+    if not isinstance(coord, list) or len(coord) != 2:
+        raise ValueError(f"{field_name} must be [lat, lon]")
+    lat, lon = coord[0], coord[1]
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise ValueError(f"{field_name} contains out-of-range coordinates")
+    return coord
 
 # Health & Ready
 class HealthResponse(BaseModel):
@@ -81,17 +91,34 @@ class RouteResponse(BaseModel):
     provider: str = "Project OSRM"
 
 class RouteRequest(BaseModel):
-    origin: List[float] = Field(..., description="[lat, lon]")
-    destination: List[float] = Field(..., description="[lat, lon]")
-    waypoints: Optional[List[List[float]]] = None
+    origin: List[float] = Field(..., min_length=2, max_length=2, description="[lat, lon]")
+    destination: List[float] = Field(..., min_length=2, max_length=2, description="[lat, lon]")
+    waypoints: Optional[List[List[float]]] = Field(default=None, max_length=10)
     profile: Optional[str] = "driving"
     alternatives: Optional[bool] = False
     steps: Optional[bool] = True
 
+    @field_validator("origin", "destination")
+    @classmethod
+    def check_endpoints(cls, v: List[float]) -> List[float]:
+        return _validate_coord_pair(v, "coordinate")
+
+    @field_validator("waypoints")
+    @classmethod
+    def check_waypoints(cls, v: Optional[List[List[float]]]) -> Optional[List[List[float]]]:
+        if v is None:
+            return v
+        return [_validate_coord_pair(wp, "waypoint") for wp in v]
+
 class TrafficAwareRouteRequest(BaseModel):
-    origin: List[float]
-    destination: List[float]
-    departure_time: Optional[str] = "now"
+    origin: List[float] = Field(..., min_length=2, max_length=2)
+    destination: List[float] = Field(..., min_length=2, max_length=2)
+    departure_time: Optional[str] = Field(default="now", max_length=40)
+
+    @field_validator("origin", "destination")
+    @classmethod
+    def check_endpoints(cls, v: List[float]) -> List[float]:
+        return _validate_coord_pair(v, "coordinate")
 
 # Distance & Matrix
 class DistanceStraightResponse(BaseModel):
@@ -117,9 +144,14 @@ class DistanceRoadResponse(BaseModel):
     provider: str = "Project OSRM"
 
 class MatrixRequest(BaseModel):
-    origins: List[List[float]] = Field(..., description="List of [lat, lon]")
-    destinations: List[List[float]] = Field(..., description="List of [lat, lon]")
+    origins: List[List[float]] = Field(..., min_length=1, max_length=25, description="List of [lat, lon]")
+    destinations: List[List[float]] = Field(..., min_length=1, max_length=25, description="List of [lat, lon]")
     profile: Optional[str] = "driving"  # driving, walking, cycling, haversine
+
+    @field_validator("origins", "destinations")
+    @classmethod
+    def check_coords(cls, v: List[List[float]]) -> List[List[float]]:
+        return [_validate_coord_pair(pt, "matrix coordinate") for pt in v]
 
 class MatrixResponse(BaseModel):
     origins: List[List[float]]
@@ -171,8 +203,8 @@ class ApiKeyResponse(BaseModel):
     last_used_at: Optional[str] = None
 
 class ApiKeyCreate(BaseModel):
-    name: str = "New Key"
-    rate_limit_per_min: Optional[int] = 300
+    name: str = Field("New Key", min_length=1, max_length=80)
+    rate_limit_per_min: int = Field(300, ge=1, le=600)
 
 class ApiKeyCreateResponse(BaseModel):
     key: str

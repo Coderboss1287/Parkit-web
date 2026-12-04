@@ -25,7 +25,7 @@ def get_map_styles(_=Depends(verify_api_key)):
         "dark": None,
         "satellite": None,
         "topo": None,
-        "maptiler_streets": f"https://api.maptiler.com/maps/streets-v2/style.json?key={maptiler_key}" if maptiler_enabled else None
+        "maptiler_streets": None
     }
 
     return {

@@ -21,8 +21,8 @@ async def get_readiness(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
         db_status = "ready"
-    except Exception as e:
-        db_status = f"error: {str(e)}"
+    except Exception:
+        db_status = "error"
 
     providers = {
         "nominatim_geocoder": "available",

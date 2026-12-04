@@ -14,7 +14,8 @@ import {
   sanitizeImageUrl,
   isValidCoordinate,
   clampNumber,
-  enforceActionCooldown
+  enforceActionCooldown,
+  generateSecureGatePin
 } from "../utils/security";
 
 const AppContext = createContext();
@@ -69,7 +70,8 @@ export function AppProvider({ children }) {
             auth.user.user_metadata?.mobile_number ||
             "",
           role:
-            auth.profile?.role || auth.user.user_metadata?.role || "driver",
+            auth.profile?.role ||
+            (auth.user.user_metadata?.role === "owner" ? "owner" : "driver"),
           createdAt: auth.profile?.created_at || auth.user.created_at
         }
       : null
@@ -359,11 +361,11 @@ export function AppProvider({ children }) {
           }
         }
 
-        if (!dbListings) {
+        if (!dbListings && !auth?.isSupabaseConfigured) {
           dbListings = await atlasMaps.fetchListings();
         }
-        if (!dbBookings) {
-          dbBookings = await atlasMaps.fetchBookings();
+        if (!dbBookings && !auth?.isSupabaseConfigured && auth?.user?.email) {
+          dbBookings = await atlasMaps.fetchBookings(auth.user.email);
         }
 
         if (isMounted) {
@@ -849,14 +851,12 @@ export function AppProvider({ children }) {
       }
     }
 
-    // 3. Persist to backend database (handles server-side 409 Conflict check)
-    const paymentMethod = ["upi", "card", "pay_at_location"].includes(bookingData.paymentMethod)
+    // 3. Persist to fallback (never trust client-submitted 'paid' status)
+    const paymentMethod = ["upi", "pay_at_location"].includes(bookingData.paymentMethod)
       ? bookingData.paymentMethod
       : "pay_at_location";
     const paymentStatus =
-      bookingData.paymentStatus === "paid" && (paymentMethod === "upi" || paymentMethod === "card")
-        ? "paid"
-        : "pending_at_gate";
+      paymentMethod === "upi" ? "pending_verification" : "pending_at_gate";
     const transactionId = bookingData.transactionId
       ? sanitizeText(bookingData.transactionId, { maxLength: 64 })
       : null;
@@ -901,10 +901,10 @@ export function AppProvider({ children }) {
     }
 
     // Offline / fallback creation
-    const fallbackPin = String(Math.floor(1000 + Math.random() * 9000));
+    const fallbackPin = generateSecureGatePin();
     const newBooking = {
       ...sanitizedPayload,
-      id: "PKT-" + Math.floor(1000 + Math.random() * 9000),
+      id: "PKT-" + generateSecureGatePin(),
       pinCode: fallbackPin,
       gatePin: fallbackPin,
       licensePlate: sanitizedPayload.vehicleNumber,

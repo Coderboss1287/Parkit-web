@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 import datetime
 import time
@@ -20,7 +21,9 @@ def generate_api_key(prefix: str = "atlas_live_") -> tuple[str, str, str]:
     return raw_key, key_hash, masked_prefix
 
 def seed_default_key(db: Session):
-    default_raw = settings.DEFAULT_DEMO_KEY
+    default_raw = (settings.DEFAULT_DEMO_KEY or "").strip()
+    if not default_raw:
+        return
     h = hash_key(default_raw)
     existing = db.query(ApiKey).filter(ApiKey.key_hash == h).first()
     if not existing:
@@ -44,7 +47,7 @@ async def verify_api_key(
     if not x_api_key:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing 'X-API-Key' header. Please provide a valid ATLAS MAPS API key (e.g. atlas_live_demo_key_9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c)."
+            detail="Missing 'X-API-Key' header. Please provide a valid ATLAS MAPS API key."
         )
 
     h = hash_key(x_api_key)
@@ -73,4 +76,20 @@ async def verify_api_key(
     # Store on request state for logging middleware
     request.state.api_key_id = api_key.id
     return api_key
+
+async def verify_admin_secret(
+    x_admin_secret: str = Header(None, alias="X-Admin-Secret", description="Admin Management Secret")
+) -> bool:
+    configured_secret = (settings.ADMIN_SECRET_KEY or "").strip()
+    if not configured_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin endpoints are disabled until ADMIN_SECRET_KEY is configured."
+        )
+    if not x_admin_secret or not hmac.compare_digest(x_admin_secret, configured_secret):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: A valid 'X-Admin-Secret' header is required."
+        )
+    return True
 

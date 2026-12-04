@@ -144,3 +144,19 @@ export function enforceActionCooldown(actionKey, cooldownMs = 1500) {
   }
   actionTimestamps.set(actionKey, now);
 }
+
+/**
+ * Generates a cryptographically strong, unbiased 4-digit Gate PIN [1000..9999].
+ */
+export function generateSecureGatePin() {
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    const buf = new Uint16Array(1);
+    let val;
+    do {
+      window.crypto.getRandomValues(buf);
+      val = buf[0];
+    } while (val >= 63000); // Rejection sampling eliminates modulo bias (9000 * 7 = 63000)
+    return String(1000 + (val % 9000));
+  }
+  return String(Math.floor(1000 + Math.random() * 9000));
+}

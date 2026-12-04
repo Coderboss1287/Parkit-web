@@ -7,9 +7,9 @@
 -- 1. LEGACY ACCOUNTS REGISTRY (No password hashes stored)
 INSERT INTO public.legacy_accounts (legacy_id, email, full_name, mobile_number, role, created_at)
 VALUES 
-  ('usr-1794216833699', 'arjun.sharma@example.com', 'Arjun Sharma', NULL, 'driver', '2026-11-09 09:33:53.699939+00'),
-  ('usr-1794219662220', 'kavita.roy@gmail.com', 'Kavita Roy', NULL, 'driver', '2026-11-09 10:21:02.220149+00'),
-  ('usr-1794219848007', 'dhruvsawangikar1234@gmail.com', 'Dhruv Sawangikar', NULL, 'driver', '2026-11-09 10:24:08.007591+00')
+  ('usr-1794216833699', 'driver1@example.com', 'Demo Driver 1', NULL, 'driver', '2026-11-09 09:33:53.699939+00'),
+  ('usr-1794219662220', 'driver2@example.com', 'Demo Driver 2', NULL, 'driver', '2026-11-09 10:21:02.220149+00'),
+  ('usr-1794219848007', 'driver3@example.com', 'Demo Driver 3', NULL, 'driver', '2026-11-09 10:24:08.007591+00')
 ON CONFLICT (email) DO NOTHING;
 
 -- 2. VERIFIED PARKING LISTINGS
@@ -51,8 +51,8 @@ INSERT INTO public.listings (id, title, category, locality, address, lat, lng, h
 
 -- 3. HISTORICAL BOOKINGS
 INSERT INTO public.bookings (id, user_email, user_name, listing_id, listing_title, category, address, date, start_time, end_time, duration_hours, hourly_rate, rental_amount, platform_fee, total_amount, owner_earnings, status, vehicle_type, vehicle_number, owner_name, owner_phone, pin_code, qr_code) VALUES 
-('PKT-MUM-8924', 'demo@parkit.in', 'Demo User', 'pkt-mum-001', 'BKC G-Block Executive Basement Parking', 'office', 'Tower 2, G Block, Bandra Kurla Complex, Mumbai', '2026-10-03', '11:00', '14:00', 3.0, 75.0, 225.0, 27.0, 252.0, 198.0, 'confirmed', 'four_wheeler', 'MH 02 CZ 4421', 'Rajesh Singhania', '+91 98201 •••••', '8924', 'PKT-MUM-8924-GATE-VERIFIED'),
-('PKT-NAV-3109', 'demo@parkit.in', 'Demo User', 'pkt-mum-003', 'Vashi Sector 17 Commercial Tower Lot', 'commercial', 'Commodity Exchange Building, Sector 17, Vashi, Navi Mumbai', '2026-09-28', '14:00', '17:00', 3.0, 85.0, 255.0, 31.0, 286.0, 224.0, 'completed', 'four_wheeler', 'MH 43 AB 8912', 'Amit Deshmukh', '+91 98690 •••••', '3109', 'PKT-NAV-3109-GATE-VERIFIED')
+('PKT-MUM-8924', 'demo@example.com', 'Demo User', 'pkt-mum-001', 'BKC G-Block Executive Basement Parking', 'office', 'Tower 2, G Block, Bandra Kurla Complex, Mumbai', '2026-10-03', '11:00', '14:00', 3.0, 75.0, 225.0, 27.0, 252.0, 198.0, 'confirmed', 'four_wheeler', 'XX 00 XX 0001', 'Rajesh Singhania', '+91 98201 •••••', '8924', 'PKT-MUM-8924-GATE-VERIFIED'),
+('PKT-NAV-3109', 'demo@example.com', 'Demo User', 'pkt-mum-003', 'Vashi Sector 17 Commercial Tower Lot', 'commercial', 'Commodity Exchange Building, Sector 17, Vashi, Navi Mumbai', '2026-09-28', '14:00', '17:00', 3.0, 85.0, 255.0, 31.0, 286.0, 224.0, 'completed', 'four_wheeler', 'XX 00 XX 0002', 'Amit Deshmukh', '+91 98690 •••••', '3109', 'PKT-NAV-3109-GATE-VERIFIED')
 ON CONFLICT (id) DO NOTHING;
 
 -- 4. CONVERSATION MESSAGES

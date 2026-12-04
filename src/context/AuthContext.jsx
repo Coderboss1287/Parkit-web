@@ -58,13 +58,14 @@ export function AuthProvider({ children }) {
       console.warn("[Auth] Profile query exception:", err);
     }
 
-    // Fallback to auth user metadata if database row is still synchronizing
+    // Fallback to auth user metadata if database row is still synchronizing (never elevate beyond driver/owner)
+    const fallbackRole = authUser.user_metadata?.role === "owner" ? "owner" : "driver";
     const fallbackProfile = {
       id: authUser.id,
       full_name: authUser.user_metadata?.full_name || "PARKIT User",
       email: authUser.email,
       mobile_number: authUser.user_metadata?.mobile_number || null,
-      role: authUser.user_metadata?.role || "driver"
+      role: fallbackRole
     };
     setProfile(fallbackProfile);
     return fallbackProfile;
@@ -194,8 +195,9 @@ export function AuthProvider({ children }) {
     }
   };
 
-  // Role permissions
-  const role = profile?.role || user?.user_metadata?.role || "driver";
+  // Role permissions (database profile authoritative; metadata fallback strictly clamped)
+  const fallbackMetaRole = user?.user_metadata?.role === "owner" ? "owner" : "driver";
+  const role = profile?.role || fallbackMetaRole;
   const isDriver = role === "driver";
   const isOwner = role === "owner";
   const isAuthenticated = Boolean(user);

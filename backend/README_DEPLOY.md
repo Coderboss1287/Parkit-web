@@ -20,8 +20,9 @@ To make account registration, login, parking space listings, and bookings work o
    - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 5. Set Environment Variables:
    - `ATLAS_SECRET_KEY`: `<Any random secure string>`
+   - `ADMIN_SECRET_KEY`: `<Separate high-entropy admin secret for /v1/account/*>`
    - `ATLAS_ENV`: `production`
-   - `DEFAULT_DEMO_KEY`: `atlas_live_demo_key_9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c`
+   - `DEFAULT_DEMO_KEY`: `<Generate an active API key via /v1/account/keys or inject securely>`
 6. Click **Create Web Service**. Render will assign you a live HTTPS URL (e.g. `https://parkit-atlas-api.onrender.com`).
 
 ---

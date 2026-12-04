@@ -8,7 +8,7 @@ import {
   ArrowRight
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { sanitizeText } from "../utils/security";
+import { sanitizeText, sanitizeImageUrl } from "../utils/security";
 
 const SUGGESTED_AI_PROMPTS = [
   "Find covered parking with EV charging",
@@ -150,7 +150,7 @@ export default function ParkitAIModal({ isOpen, onClose, onApplyListingFilter })
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
-                          src={spot.image}
+                          src={sanitizeImageUrl(spot.image)}
                           alt=""
                           className="w-11 h-11 rounded-lg object-cover flex-shrink-0 border border-slate-200"
                         />

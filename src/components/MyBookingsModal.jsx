@@ -225,6 +225,10 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                             <span className="text-emerald-700">
                               Paid · {(b.paymentMethod || "Online").toUpperCase()}
                             </span>
+                          ) : b.paymentMethod === "upi" ? (
+                            <span className="text-amber-700">
+                              UPI · Pay on Arrival
+                            </span>
                           ) : (
                             <span className="text-amber-700">
                               Pay at Gate

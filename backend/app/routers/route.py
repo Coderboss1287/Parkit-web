@@ -107,7 +107,7 @@ async def fetch_osrm_route(s_lat: float, s_lon: float, e_lat: float, e_lon: floa
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.get(url, params=params, headers={"User-Agent": settings.NOMINATIM_USER_AGENT})
             if resp.status_code != 200:
-                raise HTTPException(status_code=resp.status_code, detail=f"OSRM router error: {resp.text}")
+                raise HTTPException(status_code=502, detail="Routing provider returned an error")
             data = resp.json()
     except httpx.RequestError as exc:
         # Fallback to geodesic direct corridor if OSRM is unreachable
@@ -180,7 +180,7 @@ async def post_traffic_aware_route(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "error": "CREDENTIALS_NOT_CONFIGURED",
-                "message": "TomTom Traffic API is not configured. Please set TOMTOM_API_KEY in backend/.env to enable live congestion-aware routing.",
+                "message": "TomTom Traffic API is not configured.",
                 "provider": "TomTom Routing API"
             }
         )
@@ -198,7 +198,7 @@ async def post_traffic_aware_route(
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.get(url, params=params)
             if resp.status_code != 200:
-                raise HTTPException(status_code=resp.status_code, detail=resp.text)
+                raise HTTPException(status_code=502, detail="Traffic routing provider returned an error")
             return resp.json()
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail=f"TomTom routing error: {str(exc)}")
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Upstream traffic routing provider unreachable")

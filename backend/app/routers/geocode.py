@@ -44,8 +44,8 @@ async def search_geocode(
             if resp.status_code != 200:
                 raise HTTPException(status_code=resp.status_code, detail="Nominatim service returned an error")
             raw_data = resp.json()
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to reach geocoding provider: {str(exc)}")
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Failed to reach geocoding provider")
 
     results = []
     for item in raw_data:
@@ -114,8 +114,8 @@ async def reverse_geocode(
             if resp.status_code != 200:
                 raise HTTPException(status_code=resp.status_code, detail="Nominatim reverse geocode error")
             item = resp.json()
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to reach reverse geocode provider: {str(exc)}")
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="Failed to reach reverse geocode provider")
 
     addr = item.get("address", {})
     meta = AddressMetadata(

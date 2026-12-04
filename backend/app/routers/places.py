@@ -1,3 +1,4 @@
+import re
 import httpx
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, HTTPException
@@ -129,7 +130,7 @@ async def get_nearby_places(
 
 @router.get("/search", response_model=PlacesNearbyResponse)
 async def search_places(
-    q: str = Query(..., min_length=1),
+    q: str = Query(..., min_length=1, max_length=64),
     lat: float = Query(..., ge=-90.0, le=90.0),
     lon: float = Query(..., ge=-180.0, le=180.0),
     radius: float = Query(10000.0, ge=500.0, le=50000.0),
@@ -137,8 +138,11 @@ async def search_places(
     db: Session = Depends(get_db),
     _=Depends(verify_api_key)
 ):
+    safe_q = re.sub(r"[^A-Za-z0-9\s,\-]", "", q).strip()[:64]
+    if not safe_q:
+        raise HTTPException(status_code=400, detail="Invalid search query")
     rad = int(radius)
-    overpass_ql = f'[out:json][timeout:15];(node["name"~"{q}",i](around:{rad},{lat},{lon});way["name"~"{q}",i](around:{rad},{lat},{lon}););out center {limit};'
+    overpass_ql = f'[out:json][timeout:15];(node["name"~"{safe_q}",i](around:{rad},{lat},{lon});way["name"~"{safe_q}",i](around:{rad},{lat},{lon}););out center {limit};'
 
     elements = []
     for mirror in OVERPASS_MIRRORS:
@@ -191,9 +195,9 @@ async def get_place_details(
     place_id: str,
     _=Depends(verify_api_key)
 ):
-    parts = place_id.split("_")
-    osm_type = parts[0] if len(parts) > 1 else "node"
-    osm_id = parts[1] if len(parts) > 1 else parts[0]
+    if not re.fullmatch(r"(node|way|relation)_\d{1,15}", place_id):
+        raise HTTPException(status_code=400, detail="Invalid place_id format")
+    osm_type, osm_id = place_id.split("_", 1)
 
     overpass_ql = f"[out:json][timeout:10];{osm_type}({osm_id});out center;"
 

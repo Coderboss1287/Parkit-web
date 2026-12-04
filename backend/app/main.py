@@ -7,7 +7,6 @@ from sqlalchemy import text
 from app.config import settings
 from app.database import engine, Base, SessionLocal
 from app.security import seed_default_key
-from app.seed_data import seed_parkit_database
 from app.models import UsageLog
 from app.routers import (
     health,
@@ -17,25 +16,17 @@ from app.routers import (
     distance,
     places,
     traffic,
-    account,
-    parkit
+    account
 )
 
-def run_migrations():
-    with engine.connect() as conn:
-        try:
-            conn.execute(text("ALTER TABLE parkit_users ADD COLUMN password_hash VARCHAR(128)"))
-            conn.commit()
-        except Exception:
-            pass
+if settings.is_production and not (settings.ATLAS_SECRET_KEY or "").strip():
+    raise RuntimeError("ATLAS_SECRET_KEY must be configured via environment variables in production.")
 
 # Ensure tables exist immediately
 Base.metadata.create_all(bind=engine)
-run_migrations()
 db_init = SessionLocal()
 try:
     seed_default_key(db_init)
-    seed_parkit_database(db_init)
 finally:
     db_init.close()
 
@@ -43,41 +34,39 @@ finally:
 async def lifespan(app: FastAPI):
     # Initialize SQLite schema
     Base.metadata.create_all(bind=engine)
-    run_migrations()
-    # Seed default production demo key & parkit data
     db = SessionLocal()
     try:
         seed_default_key(db)
-        seed_parkit_database(db)
     finally:
         db.close()
     yield
 
 app = FastAPI(
     title="ATLAS MAPS API",
-    description="Production-ready, zero-billing Global Mapping & Geospatial Engine for PARKIT Smart Parking Marketplace",
+    description="Geospatial Engine for PARKIT Smart Parking Marketplace",
     version="1.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc"
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json"
 )
 
-# Enable Production CORS for GitHub Pages frontend, mobile tunnels, and local dev
-allowed_origins = [
-    "https://coderboss1287.github.io",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://localhost:8000",
-    "*"
-]
+# Strict CORS allowlist (never combine wildcard '*' with credentials)
+allowed_origins = ["https://coderboss1287.github.io"]
+if not settings.is_production:
+    allowed_origins.extend([
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000"
+    ])
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key", "X-Admin-Secret"],
 )
 
 # Usage logging & latency tracking middleware
@@ -112,12 +101,19 @@ async def log_requests_middleware(request: Request, call_next):
         finally:
             db.close()
 
-    # Add custom latency header
+    # Security & latency response headers
     response.headers["X-Response-Time-Ms"] = str(duration_ms)
     response.headers["X-Atlas-Engine"] = "ATLAS-MAPS-v1"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if path.startswith("/v1/account"):
+        response.headers["Cache-Control"] = "no-store"
+    if settings.is_production:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
-# Register routers
+# Register routers (Legacy /v1/parkit/* router decommissioned; Supabase is the single source of truth)
 app.include_router(health.router)
 app.include_router(maps.router)
 app.include_router(geocode.router)
@@ -126,8 +122,7 @@ app.include_router(distance.router)
 app.include_router(places.router)
 app.include_router(traffic.router)
 app.include_router(account.router)
-app.include_router(parkit.router)
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=(not settings.is_production))

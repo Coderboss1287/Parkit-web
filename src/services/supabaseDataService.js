@@ -14,7 +14,8 @@ import {
   sanitizeImageUrl,
   sanitizeVehiclePlate,
   isValidCoordinate,
-  clampNumber
+  clampNumber,
+  generateSecureGatePin
 } from "../utils/security";
 
 const AMENITY_TAG_MAP = [
@@ -291,7 +292,7 @@ function normalizeBookingRecord(row) {
   const derivedPaymentStatus =
     row.payment_status ??
     row.paymentStatus ??
-    (paymentMethod === "pay_at_location" ? "pending_at_gate" : "paid");
+    (paymentMethod === "upi" ? "pending_verification" : "pending_at_gate");
   const resolvedGatePin = String(
     row.gate_pin ?? row.gatePin ?? row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id)
   );
@@ -685,13 +686,12 @@ export const supabaseDataService = {
     );
     const vehicleType = sanitizeText(bookingData.vehicleType || "four_wheeler", { maxLength: 32 });
 
-    const paymentMethod = ["upi", "card", "pay_at_location"].includes(bookingData.paymentMethod)
+    const paymentMethod = ["upi", "pay_at_location"].includes(bookingData.paymentMethod)
       ? bookingData.paymentMethod
       : "pay_at_location";
+    // Payment status remains pending until server-side webhook/attendant confirmation
     const paymentStatus =
-      bookingData.paymentStatus === "paid" && (paymentMethod === "upi" || paymentMethod === "card")
-        ? "paid"
-        : "pending_at_gate";
+      paymentMethod === "upi" ? "pending_verification" : "pending_at_gate";
     const transactionId = bookingData.transactionId
       ? sanitizeText(bookingData.transactionId, { maxLength: 64 })
       : null;
@@ -713,45 +713,9 @@ export const supabaseDataService = {
       Math.round(totalAmount * 0.88)
     );
     const gatePin = sanitizeText(
-      String(bookingData.gatePin || bookingData.pinCode || Math.floor(1000 + Math.random() * 9000)),
+      String(bookingData.gatePin || bookingData.pinCode || generateSecureGatePin()),
       { maxLength: 8 }
     );
-
-    // Check overlapping reservations (supports spot_id/end_time primary schema & legacy listing_id schema)
-    let { data: existingSlots, error: overlapError } = await supabase
-      .from("bookings")
-      .select("*")
-      .eq("spot_id", spotId)
-      .eq("booking_date", bookingDate)
-      .neq("status", "cancelled");
-
-    if (overlapError && (overlapError.code === "PGRST204" || overlapError.code === "42703" || /column/i.test(overlapError.message || ""))) {
-      const legacyOverlapRes = await supabase
-        .from("bookings")
-        .select("id, start_time, duration_hours, rental_mode, status")
-        .eq("listing_id", spotId)
-        .eq("booking_date", bookingDate)
-        .neq("status", "cancelled");
-      existingSlots = legacyOverlapRes.data;
-    }
-
-    if (Array.isArray(existingSlots) && existingSlots.length > 0) {
-      const hasOverlap = existingSlots.some((slot) => {
-        const slotStart = slot.start_time || "00:00";
-        const slotEnd = computeEndTimeFromStartAndDuration(
-          slotStart,
-          slot.duration_hours || 1,
-          slot.end_time,
-          slot.rental_plan || slot.rental_mode || "hourly"
-        );
-        return startTime < slotEnd && endTime > slotStart;
-      });
-      if (hasOverlap) {
-        throw new Error(
-          "Double-booking prevented: This slot is already booked for this time window. Please pick another time slot."
-        );
-      }
-    }
 
     const spotTitle = sanitizeText(
       bookingData.listingTitle || bookingData.spotTitle || bookingData.spotName || fallbackListing?.title || "Parking Bay",
@@ -762,24 +726,92 @@ export const supabaseDataService = {
       { maxLength: 240 }
     );
 
-    const insertPayload = {
-      user_id: userId,
-      spot_id: spotId,
-      spot_title: spotTitle,
-      spot_address: spotAddress,
-      rental_plan: rentalPlan,
-      booking_date: bookingDate,
-      start_time: startTime,
-      end_time: endTime,
-      vehicle_type: vehicleType,
-      license_plate: cleanPlate,
-      payment_method: paymentMethod,
-      total_amount: totalAmount,
-      gate_pin: gatePin,
-      status: "confirmed"
-    };
+    // 1. Prefer server-side PostgreSQL atomic RPC (overlap lock + server pricing + CSPRNG PIN)
+    let data = null;
+    let error = null;
+    const rpcRes = await supabase.rpc("create_atomic_booking", {
+      p_spot_id: spotId,
+      p_spot_title: spotTitle,
+      p_spot_address: spotAddress,
+      p_rental_plan: rentalPlan,
+      p_booking_date: bookingDate,
+      p_start_time: startTime,
+      p_end_time: endTime,
+      p_duration_hours: durationHours,
+      p_vehicle_type: vehicleType,
+      p_license_plate: cleanPlate,
+      p_payment_method: paymentMethod,
+      p_fallback_hourly_rate: hourlyRate
+    });
 
-    const { data, error } = await safeInsert("bookings", insertPayload);
+    if (!rpcRes.error && rpcRes.data) {
+      data = rpcRes.data;
+    } else if (
+      rpcRes.error &&
+      rpcRes.error.code !== "PGRST202" &&
+      rpcRes.error.code !== "42883" &&
+      !/Could not find the function/i.test(rpcRes.error.message || "")
+    ) {
+      throw new Error(rpcRes.error.message || "Failed to confirm parking reservation.");
+    } else {
+      // 2. Fallback when hardening RPC has not yet been applied in Supabase
+      let { data: existingSlots, error: overlapError } = await supabase
+        .from("bookings")
+        .select("*")
+        .eq("spot_id", spotId)
+        .eq("booking_date", bookingDate)
+        .neq("status", "cancelled");
+
+      if (overlapError && (overlapError.code === "PGRST204" || overlapError.code === "42703" || /column/i.test(overlapError.message || ""))) {
+        const legacyOverlapRes = await supabase
+          .from("bookings")
+          .select("id, start_time, duration_hours, rental_mode, status")
+          .eq("listing_id", spotId)
+          .eq("booking_date", bookingDate)
+          .neq("status", "cancelled");
+        existingSlots = legacyOverlapRes.data;
+      }
+
+      if (Array.isArray(existingSlots) && existingSlots.length > 0) {
+        const hasOverlap = existingSlots.some((slot) => {
+          const slotStart = slot.start_time || "00:00";
+          const slotEnd = computeEndTimeFromStartAndDuration(
+            slotStart,
+            slot.duration_hours || 1,
+            slot.end_time,
+            slot.rental_plan || slot.rental_mode || "hourly"
+          );
+          return startTime < slotEnd && endTime > slotStart;
+        });
+        if (hasOverlap) {
+          throw new Error(
+            "Double-booking prevented: This slot is already booked for this time window. Please pick another time slot."
+          );
+        }
+      }
+
+      const insertPayload = {
+        user_id: userId,
+        spot_id: spotId,
+        spot_title: spotTitle,
+        spot_address: spotAddress,
+        rental_plan: rentalPlan,
+        booking_date: bookingDate,
+        start_time: startTime,
+        end_time: endTime,
+        vehicle_type: vehicleType,
+        license_plate: cleanPlate,
+        payment_method: paymentMethod,
+        payment_status: paymentStatus,
+        total_amount: totalAmount,
+        gate_pin: gatePin,
+        status: "confirmed"
+      };
+
+      const insertRes = await safeInsert("bookings", insertPayload);
+      data = insertRes.data;
+      error = insertRes.error;
+    }
 
     if (error) {
       throw new Error(error.message || "Failed to confirm parking reservation.");

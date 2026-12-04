@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { isSupabaseConfigured } from "../lib/supabase";
+import { sanitizeImageUrl } from "../utils/security";
 import AddListingModal from "./AddListingModal";
 import ChatModal from "./ChatModal";
 
@@ -381,7 +382,7 @@ export default function GiveToRentDashboard() {
                 >
                   <div>
                     <div className="relative w-full h-36 rounded-lg overflow-hidden mb-3 bg-slate-100 border border-slate-200">
-                      <img src={item.image} alt="" className="w-full h-full object-cover" />
+                      <img src={sanitizeImageUrl(item.image)} alt="" className="w-full h-full object-cover" />
                       <div className="absolute top-2.5 left-2.5">
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-slate-800 border border-slate-200">
                           {item.category}

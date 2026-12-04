@@ -8,8 +8,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fastapi.testclient import TestClient
 from app.main import app
 from app.config import settings
+from app.database import SessionLocal
+from app.security import seed_default_key
+
+settings.DEFAULT_DEMO_KEY = settings.DEFAULT_DEMO_KEY or "test_api_key_local_verification_only"
+settings.ADMIN_SECRET_KEY = settings.ADMIN_SECRET_KEY or "test_admin_secret_local_verification_only"
+db_test = SessionLocal()
+try:
+    seed_default_key(db_test)
+finally:
+    db_test.close()
 
 DEMO_KEY = settings.DEFAULT_DEMO_KEY
+ADMIN_SECRET = settings.ADMIN_SECRET_KEY
 
 def test_endpoints():
     print("=" * 70)
@@ -108,12 +119,15 @@ def test_endpoints():
         places = res.json()
         print(f"    PASSED: Found {places['count']} EV charging stations. Category: {places['category']}")
 
-        # 12. Developer API Key Management
-        print("\n[12] Testing Developer Key Generation POST /v1/account/keys...")
+        # 12. Admin Security Check: Standard API key rejected from /v1/account/*
+        print("\n[12] Testing /v1/account/keys rejects normal X-API-Key (Expect 403) & accepts X-Admin-Secret...")
+        res_forbidden = client.get("/v1/account/keys", headers={"X-API-Key": DEMO_KEY})
+        assert res_forbidden.status_code == 403, f"Expected 403, got {res_forbidden.status_code}"
+
         res = client.post(
             "/v1/account/keys",
             json={"name": "Integration Test Key", "rate_limit_per_min": 500},
-            headers={"X-API-Key": DEMO_KEY}
+            headers={"X-Admin-Secret": ADMIN_SECRET}
         )
         assert res.status_code == 201, f"Create API key failed: {res.text}"
         new_key_info = res.json()
@@ -125,12 +139,15 @@ def test_endpoints():
         assert res.status_code == 200, f"New key authentication failed: {res.text}"
         print("    PASSED: Authenticated with newly created key!")
 
-        # 13. Usage Analytics
-        print("\n[13] Testing GET /v1/account/usage...")
-        res = client.get("/v1/account/usage", headers={"X-API-Key": DEMO_KEY})
+        # 13. Usage Analytics & Decommissioned Router Checks
+        print("\n[13] Testing GET /v1/account/usage (with X-Admin-Secret) & /v1/parkit/users removal (Expect 404)...")
+        res = client.get("/v1/account/usage", headers={"X-Admin-Secret": ADMIN_SECRET})
         assert res.status_code == 200, f"Usage stats failed: {res.text}"
         usage = res.json()
         print(f"    PASSED: Total calls recorded: {usage['total_requests']}, Avg Latency: {usage['avg_latency_ms']} ms")
+
+        res_legacy = client.get("/v1/parkit/users")
+        assert res_legacy.status_code == 404, f"Legacy /v1/parkit/users should be decommissioned (404), got {res_legacy.status_code}"
 
     print("\n" + "=" * 70)
     print("ALL 13 TESTS PASSED PERFECTLY! ATLAS MAPS API IS 100% OPERATIONAL.")

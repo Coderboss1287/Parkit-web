@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database import get_db
-from app.security import verify_api_key, generate_api_key
+from app.security import verify_admin_secret, generate_api_key
 from app.models import ApiKey, UsageLog
 from app.schemas import ApiKeyResponse, ApiKeyCreate, ApiKeyCreateResponse, UsageStatsResponse, EndpointUsage
 
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/v1/account", tags=["Developer Account, API Keys & Us
 @router.get("/usage", response_model=UsageStatsResponse)
 def get_account_usage(
     db: Session = Depends(get_db),
-    api_key: ApiKey = Depends(verify_api_key)
+    _: bool = Depends(verify_admin_secret)
 ):
     total = db.query(UsageLog).count()
     if total == 0:
@@ -62,7 +62,7 @@ def get_account_usage(
 @router.get("/keys", response_model=List[ApiKeyResponse])
 def list_api_keys(
     db: Session = Depends(get_db),
-    _=Depends(verify_api_key)
+    _: bool = Depends(verify_admin_secret)
 ):
     keys = db.query(ApiKey).order_by(ApiKey.created_at.desc()).all()
     results = []
@@ -82,7 +82,7 @@ def list_api_keys(
 def create_api_key(
     req: ApiKeyCreate,
     db: Session = Depends(get_db),
-    _=Depends(verify_api_key)
+    _: bool = Depends(verify_admin_secret)
 ):
     raw_key, key_hash, prefix = generate_api_key()
     new_key = ApiKey(
@@ -108,13 +108,11 @@ def create_api_key(
 def revoke_api_key(
     key_id: int,
     db: Session = Depends(get_db),
-    current_key: ApiKey = Depends(verify_api_key)
+    _: bool = Depends(verify_admin_secret)
 ):
     target = db.query(ApiKey).filter(ApiKey.id == key_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="API key not found")
-    if target.id == current_key.id:
-        raise HTTPException(status_code=400, detail="Cannot revoke the currently active key used for this request")
 
     target.is_active = False
     db.commit()

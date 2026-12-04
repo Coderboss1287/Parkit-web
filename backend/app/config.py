@@ -9,8 +9,9 @@ class Settings(BaseSettings):
     ATLAS_ENV: str = "development"
     ATLAS_HOST: str = "0.0.0.0"
     ATLAS_PORT: int = 8000
-    ATLAS_SECRET_KEY: str = "atlas_super_secret_signing_key_2026"
-    DEFAULT_DEMO_KEY: str = "atlas_live_demo_key_9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c"
+    ATLAS_SECRET_KEY: str = ""
+    DEFAULT_DEMO_KEY: str = ""
+    ADMIN_SECRET_KEY: str = ""
     DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'atlas_maps.db'}"
     TOMTOM_API_KEY: str = ""
     MAPTILER_API_KEY: str = ""
@@ -18,7 +19,13 @@ class Settings(BaseSettings):
     CACHE_TTL_GEOCODE_HOURS: int = 24
     CACHE_TTL_ROUTES_MINUTES: int = 60
     CACHE_TTL_PLACES_MINUTES: int = 30
+    CACHE_TTL_TRAFFIC_SECONDS: int = 60
+    MAX_TOMTOM_REQUESTS_PER_DAY: int = 500
     DEFAULT_RATE_LIMIT_PER_MINUTE: int = 300
+
+    @property
+    def is_production(self) -> bool:
+        return (self.ATLAS_ENV or "").strip().lower() == "production"
 
     class Config:
         env_file = str(BASE_DIR / ".env")

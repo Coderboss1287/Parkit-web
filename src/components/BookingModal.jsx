@@ -6,7 +6,6 @@ import {
   Calendar,
   Car,
   ShieldCheck,
-  CreditCard,
   QrCode,
   CheckCircle2,
   AlertCircle,
@@ -15,9 +14,7 @@ import {
   Banknote,
   Lock,
   Loader2,
-  ExternalLink,
-  Eye,
-  EyeOff
+  ExternalLink
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { calculateRentalTotals, formatInr } from "../utils/pricingEngine";
@@ -33,7 +30,6 @@ import {
 import ParkitLogo from "./ParkitLogo";
 
 const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
-const CARDHOLDER_NAME_REGEX = /^[a-zA-Z\s.'-]{2,60}$/;
 const MERCHANT_UPI_VPA = "parkit.pay@icici";
 
 const UPI_APPS = [
@@ -71,49 +67,8 @@ const UPI_APPS = [
   }
 ];
 
-function formatCardNumberInput(raw) {
-  const digits = String(raw || "").replace(/\D/g, "").slice(0, 16);
-  const formatted = digits.replace(/(.{4})/g, "$1 ").trim();
-  return { digits, formatted };
-}
-
-function detectCardBrand(digits) {
-  if (!digits) return "Card";
-  if (/^4/.test(digits)) return "Visa";
-  if (/^(5[1-5]|2[2-7])/.test(digits)) return "Mastercard";
-  if (/^(60|65|81|82|508)/.test(digits)) return "RuPay";
-  return "Card";
-}
-
-function formatExpiryInput(raw) {
-  const digits = String(raw || "").replace(/\D/g, "").slice(0, 4);
-  if (digits.length <= 2) return digits;
-  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-}
-
-function validateCardExpiry(expiryStr) {
-  const trimmed = String(expiryStr || "").trim();
-  if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(trimmed)) {
-    return { valid: false, message: "Enter valid expiry in MM/YY format" };
-  }
-  const expMonth = parseInt(trimmed.slice(0, 2), 10);
-  const expYear = 2000 + parseInt(trimmed.slice(3, 5), 10);
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
-
-  if (expYear < currentYear || (expYear === currentYear && expMonth < currentMonth)) {
-    return { valid: false, message: "Card has expired — please use a valid expiry date" };
-  }
-  if (expYear > currentYear + 25) {
-    return { valid: false, message: "Enter a valid future expiry year" };
-  }
-  return { valid: true, message: "" };
-}
-
 function formatPaymentMethodLabel(method) {
-  if (method === "upi") return "UPI (Instant)";
-  if (method === "card") return "Debit / Credit Card";
+  if (method === "upi") return "UPI (Pay on Arrival / Razorpay Checkout)";
   return "Pay at Location (Cash / FASTag)";
 }
 
@@ -196,34 +151,22 @@ export default function BookingModal({ isOpen, onClose, listing }) {
   const [vehicleType, setVehicleType] = useState("four_wheeler");
   const [vehicleNumber, setVehicleNumber] = useState("");
 
-  // Structured Payment Method Tabs: 'upi' | 'card' | 'pay_at_location'
+  // Structured Payment Method Tabs: 'upi' | 'pay_at_location' (no raw card/CVV collection)
   const [paymentMethod, setPaymentMethod] = useState("upi");
   const [selectedUpiApp, setSelectedUpiApp] = useState("gpay");
   const [upiId, setUpiId] = useState("");
-
-  // Ephemeral card fields (validated client-side, cleared on submit/close)
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvv, setCardCvv] = useState("");
-  const [showCvv, setShowCvv] = useState(false);
-  const [cardholderName, setCardholderName] = useState("");
 
   const [paymentStep, setPaymentStep] = useState("checkout"); // 'checkout' | 'processing' | 'confirmed'
   const [confirmedBooking, setConfirmedBooking] = useState(null);
   const [conflictError, setConflictError] = useState("");
 
-  // Reset form state & sensitive fields whenever modal opens/switches listing
+  // Reset form state whenever modal opens/switches listing
   useEffect(() => {
     if (isOpen) {
       setPaymentStep("checkout");
       setConfirmedBooking(null);
       setConflictError("");
       setVehicleNumber("");
-      setCardNumber("");
-      setCardExpiry("");
-      setCardCvv("");
-      setCardholderName("");
-      setShowCvv(false);
     }
   }, [isOpen, listing?.id]);
 
@@ -265,23 +208,11 @@ export default function BookingModal({ isOpen, onClose, listing }) {
   const isVehicleValid = isValidVehiclePlate(cleanVehiclePlate);
 
   const trimmedUpiId = upiId.trim();
-  const isUpiValid = UPI_ID_REGEX.test(trimmedUpiId);
-
-  const rawCardDigits = cardNumber.replace(/\D/g, "");
-  const cardBrand = detectCardBrand(rawCardDigits);
-  const isCardNumberValid = rawCardDigits.length === 16 && !/^0{16}$/.test(rawCardDigits);
-  const expiryCheck = validateCardExpiry(cardExpiry);
-  const isCardCvvValid = /^\d{3}$/.test(cardCvv);
-  const cleanCardholder = sanitizeText(cardholderName, { maxLength: 60 });
-  const isCardholderValid = CARDHOLDER_NAME_REGEX.test(cleanCardholder);
-  const isCardFormValid =
-    isCardNumberValid && expiryCheck.valid && isCardCvvValid && isCardholderValid;
+  const isUpiValid = trimmedUpiId === "" || UPI_ID_REGEX.test(trimmedUpiId);
 
   const isPaymentValid =
     paymentMethod === "upi"
       ? isUpiValid
-      : paymentMethod === "card"
-      ? isCardFormValid
       : paymentMethod === "pay_at_location";
 
   const isCheckoutFormValid = Boolean(date && isTimeWindowValid && isVehicleValid && isPaymentValid);
@@ -331,11 +262,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
     }
 
     if (!isPaymentValid) {
-      setConflictError(
-        paymentMethod === "upi"
-          ? "Please enter a valid UPI ID (e.g. name@okaxis)."
-          : "Please complete all card details correctly before paying."
-      );
+      setConflictError("Please enter a valid UPI ID (e.g. name@okaxis) or clear the field to pay at gate.");
       return;
     }
 
@@ -355,21 +282,16 @@ export default function BookingModal({ isOpen, onClose, listing }) {
         const sessionUser = await authService.getVerifiedSessionUser();
         if (!sessionUser?.id) {
           setPaymentStep("checkout");
-          setConflictError("Your session has expired. Please sign in again to complete payment.");
+          setConflictError("Your session has expired. Please sign in again to complete booking.");
           if (setAuthInitialMode) setAuthInitialMode("login");
           if (setShowAuthModal) setShowAuthModal(true);
           return;
         }
       }
 
-      // Brief processing transition for online payment methods before atomic DB commit
-      if (paymentMethod === "upi" || paymentMethod === "card") {
-        await new Promise((resolve) => setTimeout(resolve, 450));
-      }
-
-      const isPaidOnline = paymentMethod === "upi" || paymentMethod === "card";
-      const transactionId = isPaidOnline ? `PKT-TXN-${Date.now()}` : null;
-      const paymentStatus = isPaidOnline ? "paid" : "pending_at_gate";
+      const paymentStatus =
+        paymentMethod === "upi" ? "pending_verification" : "pending_at_gate";
+      const transactionId = null;
 
       const booking = await createBooking({
         userId: user?.id,
@@ -397,13 +319,8 @@ export default function BookingModal({ isOpen, onClose, listing }) {
         ownerPhone: listing.owner?.maskedPhone || ""
       });
 
-      // Clear ephemeral form & card inputs immediately once processed
+      // Clear ephemeral form input once processed
       setVehicleNumber("");
-      setCardNumber("");
-      setCardExpiry("");
-      setCardCvv("");
-      setCardholderName("");
-      setShowCvv(false);
 
       setConfirmedBooking({
         ...booking,
@@ -686,7 +603,7 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                   <div
                     role="tablist"
                     aria-label="Payment Methods"
-                    className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200"
+                    className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200"
                   >
                     <button
                       type="button"
@@ -704,24 +621,6 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                     >
                       <Smartphone className="w-4 h-4 text-blue-700" strokeWidth={1.75} />
                       <span>UPI</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={paymentMethod === "card"}
-                      onClick={() => {
-                        setPaymentMethod("card");
-                        setConflictError("");
-                      }}
-                      className={`py-2 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
-                        paymentMethod === "card"
-                          ? "bg-white text-slate-900 shadow-sm"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      <CreditCard className="w-4 h-4 text-blue-700" strokeWidth={1.75} />
-                      <span>Card</span>
                     </button>
 
                     <button
@@ -790,15 +689,15 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-xs font-medium text-slate-700">
-                            UPI ID / VPA *
+                            UPI ID / VPA (Optional for Pay on Arrival)
                           </label>
                           {trimmedUpiId && (
                             <span
                               className={`text-[11px] font-medium ${
-                                isUpiValid ? "text-emerald-700" : "text-rose-600"
+                                UPI_ID_REGEX.test(trimmedUpiId) ? "text-emerald-700" : "text-rose-600"
                               }`}
                             >
-                              {isUpiValid ? "Valid UPI format" : "Enter valid format (name@bank)"}
+                              {UPI_ID_REGEX.test(trimmedUpiId) ? "Valid UPI format" : "Enter valid format (name@bank)"}
                             </span>
                           )}
                         </div>
@@ -809,128 +708,22 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                           onChange={(e) => setUpiId(e.target.value)}
                           placeholder={`yourname${activeUpiAppObj.handleSuffix}`}
                           className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 ${
-                            trimmedUpiId && !isUpiValid
+                            trimmedUpiId && !UPI_ID_REGEX.test(trimmedUpiId)
                               ? "border-rose-300 focus:ring-rose-200"
-                              : trimmedUpiId && isUpiValid
+                              : trimmedUpiId && UPI_ID_REGEX.test(trimmedUpiId)
                               ? "border-emerald-300 focus:ring-emerald-200"
                               : "border-slate-300 focus:ring-blue-600/20 focus:border-blue-700"
                           }`}
                         />
+                        <p className="text-[11px] text-slate-500 mt-1.5 flex items-center gap-1">
+                          <Lock className="w-3 h-3 text-slate-400 flex-shrink-0" strokeWidth={1.75} />
+                          <span>Pay via UPI on arrival or hosted Razorpay Checkout when live gateway webhooks are enabled.</span>
+                        </p>
                       </div>
                     </div>
                   )}
 
-                  {/* TAB PANEL B: Debit / Credit Card */}
-                  {paymentMethod === "card" && (
-                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-medium text-slate-700">
-                            Card Number *
-                          </label>
-                          <span className="text-[11px] font-medium text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-                            {cardBrand}
-                          </span>
-                        </div>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="cc-number"
-                          maxLength={19}
-                          value={cardNumber}
-                          onChange={(e) => {
-                            const { formatted } = formatCardNumberInput(e.target.value);
-                            setCardNumber(formatted);
-                          }}
-                          placeholder="XXXX XXXX XXXX XXXX"
-                          className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-mono font-medium tracking-wider text-slate-900 focus:outline-none focus:ring-2 ${
-                            rawCardDigits.length > 0 && !isCardNumberValid
-                              ? "border-rose-300 focus:ring-rose-200"
-                              : "border-slate-300 focus:ring-blue-600/20 focus:border-blue-700"
-                          }`}
-                        />
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-medium text-slate-700">
-                            Name on Card *
-                          </label>
-                          {cleanCardholder && !isCardholderValid && (
-                            <span className="text-[11px] font-medium text-rose-600">
-                              Enter full name on card
-                            </span>
-                          )}
-                        </div>
-                        <input
-                          type="text"
-                          autoComplete="cc-name"
-                          maxLength={60}
-                          value={cardholderName}
-                          onChange={(e) => setCardholderName(e.target.value)}
-                          placeholder="Name as printed on card"
-                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            Expiry (MM/YY) *
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="cc-exp"
-                            maxLength={5}
-                            value={cardExpiry}
-                            onChange={(e) => setCardExpiry(formatExpiryInput(e.target.value))}
-                            placeholder="MM/YY"
-                            className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-mono font-medium text-slate-900 focus:outline-none focus:ring-2 ${
-                              cardExpiry.length > 0 && !expiryCheck.valid
-                                ? "border-rose-300 focus:ring-rose-200"
-                                : "border-slate-300 focus:ring-blue-600/20 focus:border-blue-700"
-                            }`}
-                          />
-                          {cardExpiry.length >= 4 && !expiryCheck.valid && (
-                            <p className="text-[11px] font-medium text-rose-600 mt-1">
-                              {expiryCheck.message}
-                            </p>
-                          )}
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            CVV *
-                          </label>
-                          <div className="relative">
-                            <input
-                              type={showCvv ? "text" : "password"}
-                              inputMode="numeric"
-                              autoComplete="cc-csc"
-                              maxLength={3}
-                              value={cardCvv}
-                              onChange={(e) =>
-                                setCardCvv(e.target.value.replace(/\D/g, "").slice(0, 3))
-                              }
-                              placeholder="•••"
-                              className="w-full pl-3 pr-9 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowCvv(!showCvv)}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                              aria-label={showCvv ? "Hide CVV" : "Show CVV"}
-                            >
-                              {showCvv ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* TAB PANEL C: Pay at Location (Cash / FASTag) */}
+                  {/* TAB PANEL B: Pay at Location (Cash / FASTag) */}
                   {paymentMethod === "pay_at_location" && (
                     <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
                       <div className="font-semibold text-slate-900 flex items-center gap-1.5">
@@ -993,9 +786,9 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                     <>
                       <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
                       <span className="tabular-nums">
-                        {paymentMethod === "pay_at_location"
-                          ? `Reserve Spot (Pay ₹${formatInr(rentalBreakdown.totalPayable)} at Gate)`
-                          : `Pay ₹${formatInr(rentalBreakdown.totalPayable)}`}
+                        {paymentMethod === "upi"
+                          ? `Reserve Spot (Pay ₹${formatInr(rentalBreakdown.totalPayable)} via UPI)`
+                          : `Reserve Spot (Pay ₹${formatInr(rentalBreakdown.totalPayable)} at Gate)`}
                       </span>
                     </>
                   )}
@@ -1037,6 +830,8 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                   <p className="text-xs font-medium text-emerald-800 mt-2">
                     {confirmedBooking.paymentStatus === "paid"
                       ? `Paid via ${formatPaymentMethodLabel(confirmedBooking.paymentMethod)}`
+                      : confirmedBooking.paymentMethod === "upi"
+                      ? "UPI Pay on Arrival / Pending Verification"
                       : "Pay on arrival (Cash or FASTag)"}
                   </p>
                 </div>
