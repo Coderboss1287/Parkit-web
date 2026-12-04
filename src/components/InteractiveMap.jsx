@@ -59,6 +59,10 @@ export default function InteractiveMap({
   const routeLayerRef = useRef(null);
   const poiLayerRef = useRef(null);
   const routeCacheRef = useRef(new Map());
+  const poiAbortRef = useRef(null);
+  const lastPoiCenterRef = useRef(null);
+  const nearbyPoiTypeRef = useRef(null);
+  const runPoiScanRef = useRef(null);
 
   // Map state
   const [currentStyle, setCurrentStyle] = useState("streets");
@@ -67,9 +71,10 @@ export default function InteractiveMap({
   const [routeProfile, setRouteProfile] = useState("driving");
   const [isRouting, setIsRouting] = useState(false);
   const [nearbyPoiType, setNearbyPoiType] = useState(null);
-  const [isScanningPoi, setIsScanningPoi] = useState(false);
+  const [poiStatus, setPoiStatus] = useState(null);
   const [clickedAddress, setClickedAddress] = useState(null);
 
+  nearbyPoiTypeRef.current = nearbyPoiType;
   const activeRoute = externalRoute || internalRoute;
 
   const attachBaseLayers = (map, styleKey) => {
@@ -159,14 +164,30 @@ export default function InteractiveMap({
     });
 
     map.on("moveend", () => {
-      if (!onMapViewportChange) return;
       const center = map.getCenter();
-      if (center && isValidCoordinate(center.lat, center.lng)) {
+      if (!center || !isValidCoordinate(center.lat, center.lng)) return;
+
+      if (onMapViewportChange) {
         onMapViewportChange({ lat: center.lat, lng: center.lng });
+      }
+
+      // Auto-refresh active POI layer if user panned > 2 km away from last scan center
+      const activeCategory = nearbyPoiTypeRef.current;
+      if (activeCategory && lastPoiCenterRef.current) {
+        const movedKm = atlasMaps.calculateHaversine(
+          lastPoiCenterRef.current.lat,
+          lastPoiCenterRef.current.lng,
+          center.lat,
+          center.lng
+        )?.distanceKm;
+        if (Number.isFinite(movedKm) && movedKm > 2) {
+          runPoiScanRef.current?.(activeCategory, { lat: center.lat, lng: center.lng });
+        }
       }
     });
 
     return () => {
+      poiAbortRef.current?.abort();
       map.remove();
       mapInstanceRef.current = null;
       tileLayerRef.current = null;
@@ -521,60 +542,163 @@ export default function InteractiveMap({
     if (onClearRoute) onClearRoute();
   };
 
-  // Nearby POIs Scanner (EV Chargers & Petrol Pumps)
-  const handleScanPoi = async (category) => {
+  // Nearby POIs Scanner (EV Chargers & Petrol Pumps with nwr Overpass + pan refresh + fallback)
+  const runPoiScan = async (category, explicitCenter = null) => {
     if (!mapInstanceRef.current || !poiLayerRef.current) return;
 
-    if (nearbyPoiType === category) {
-      // Toggle off
-      poiLayerRef.current.clearLayers();
-      setNearbyPoiType(null);
-      return;
-    }
+    const mapCenter = mapInstanceRef.current.getCenter?.();
+    const center = isValidCoordinate(explicitCenter?.lat, explicitCenter?.lng)
+      ? explicitCenter
+      : mapCenter && isValidCoordinate(mapCenter.lat, mapCenter.lng)
+      ? { lat: mapCenter.lat, lng: mapCenter.lng }
+      : isValidCoordinate(searchCoords?.lat, searchCoords?.lng)
+      ? searchCoords
+      : isValidCoordinate(userLocation?.lat, userLocation?.lng)
+      ? userLocation
+      : { lat: 19.0760, lng: 72.8777 };
 
-    const center = searchCoords || userLocation || { lat: 19.0760, lng: 72.8777 };
     if (!isValidCoordinate(center?.lat, center?.lng)) return;
-    try {
-      enforceActionCooldown("poi_scan", 2500);
-    } catch {
-      return;
-    }
-    setIsScanningPoi(true);
-    setNearbyPoiType(category);
-    poiLayerRef.current.clearLayers();
+
+    poiAbortRef.current?.abort();
+    const controller = new AbortController();
+    poiAbortRef.current = controller;
+
+    const isEv = category === "ev_charging_stations";
+    const nounPlural = isEv ? "EV stations" : "petrol pumps";
+
+    setPoiStatus({
+      tone: "loading",
+      category,
+      text: `Loading nearby ${nounPlural}...`
+    });
 
     try {
-      const res = await atlasMaps.getNearbyPlaces(center.lat, center.lng, category, 3000);
-      const isEv = category === "ev_charging_stations";
+      const res = await atlasMaps.getNearbyPlaces(center.lat, center.lng, category, 8000, {
+        signal: controller.signal
+      });
+      if (controller.signal.aborted || res?.aborted || !poiLayerRef.current) return;
+      if (nearbyPoiTypeRef.current !== category) return;
 
-      res.places.forEach((p) => {
+      poiLayerRef.current.clearLayers();
+      lastPoiCenterRef.current = { lat: Number(center.lat), lng: Number(center.lng) };
+
+      const places = Array.isArray(res?.places) ? res.places : [];
+      places.forEach((p) => {
         if (!isValidCoordinate(p?.latitude, p?.longitude)) return;
-        const safeName = escapeHtml(p.name || "Nearby Place");
-        const safeDistance = escapeHtml(String(p.distance_km ?? ""));
+
+        const safeName = escapeHtml(p.name || (isEv ? "EV Charging Station" : "Petrol Pump"));
+        const rawOperator = p.operator || p.brand || p.tags?.operator || p.tags?.brand || "";
+        const safeOperator = rawOperator ? escapeHtml(rawOperator) : "";
+        const safeAddress = p.address ? escapeHtml(p.address) : "";
+        const safePower = p.power ? escapeHtml(p.power) : "";
+        const safeDistance = escapeHtml(formatMetricDistance(p.distance_km));
+        const safeNavUrl = escapeHtml(buildGoogleMapsNavigateUrl(p.latitude, p.longitude));
+
+        const badgeColor = isEv ? "#0D9488" : "#D97706";
+        const badgeLabel = isEv ? "⚡ EV Charging" : "⛽ Petrol Pump";
+
         const iconHtml = `
-          <div class="px-2 py-1 rounded-md shadow-sm border border-white text-white font-medium text-[10px] flex items-center gap-1 ${
-            isEv ? "bg-slate-900" : "bg-amber-700"
+          <div class="px-2 py-1 rounded-full shadow-sm border-2 border-white text-white font-semibold text-[11px] flex items-center gap-1 whitespace-nowrap ${
+            isEv ? "bg-teal-600" : "bg-amber-600"
           }">
-            <span>${isEv ? "EV" : "Fuel"}</span>
-            <span class="truncate max-w-[90px]">${safeName}</span>
+            <span aria-hidden="true">${isEv ? "⚡" : "⛽"}</span>
+            <span class="truncate max-w-[96px]">${safeName}</span>
           </div>
         `;
         const icon = L.divIcon({
           className: "poi-custom-marker",
           html: iconHtml,
-          iconSize: [110, 24],
-          iconAnchor: [55, 12]
+          iconSize: [128, 28],
+          iconAnchor: [64, 14]
         });
 
-        L.marker([p.latitude, p.longitude], { icon })
-          .bindTooltip(`<b>${safeName}</b><br/>${safeDistance} km away`, { direction: "top" })
-          .addTo(poiLayerRef.current);
+        const popupHtml = `
+          <div class="min-w-[210px] max-w-[260px] p-0.5 font-sans text-slate-900">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span style="background:${badgeColor};" class="text-[10px] font-semibold text-white px-2 py-0.5 rounded-full">${badgeLabel}</span>
+              <span class="text-[11px] font-semibold text-slate-600 tabular-nums">${safeDistance}</span>
+            </div>
+            <div class="text-xs font-bold text-slate-900 leading-snug">${safeName}</div>
+            ${safeOperator ? `<div class="text-[11px] font-medium text-slate-600 mt-0.5">Operator: ${safeOperator}</div>` : ""}
+            ${safePower ? `<div class="text-[11px] font-medium text-teal-700 mt-0.5">Output: ${safePower}</div>` : ""}
+            ${safeAddress ? `<div class="text-[11px] text-slate-500 mt-0.5">${safeAddress}</div>` : ""}
+            <div class="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-slate-200">
+              <a href="${safeNavUrl}" target="_blank" rel="noopener noreferrer" style="background:#1D4ED8;color:#FFFFFF;" class="flex-1 text-center py-1 px-2 rounded-md text-[11px] font-semibold no-underline">Navigate ↗</a>
+              <button type="button" data-poi-select="1" style="background:#F8FAFC;color:#0F172A;border:1px solid #CBD5E1;" class="py-1 px-2.5 rounded-md text-[11px] font-semibold cursor-pointer">Select</button>
+            </div>
+          </div>
+        `;
+
+        const marker = L.marker([p.latitude, p.longitude], { icon, zIndexOffset: 250 })
+          .bindPopup(popupHtml, { closeButton: true, maxWidth: 280 });
+
+        marker.on("popupopen", (ev) => {
+          const root = ev.popup?.getElement?.();
+          const selectBtn = root?.querySelector('[data-poi-select="1"]');
+          if (!selectBtn) return;
+          selectBtn.onclick = () => {
+            mapInstanceRef.current?.flyTo(
+              [p.latitude, p.longitude],
+              Math.max(mapInstanceRef.current.getZoom(), 15),
+              { duration: 0.6 }
+            );
+            setClickedAddress({
+              lat: p.latitude,
+              lng: p.longitude,
+              text: p.address ? `${p.name} (${p.address})` : p.name,
+              source: isEv ? "EV Charging Station" : "Petrol Pump",
+              loading: false
+            });
+            marker.closePopup();
+          };
+        });
+
+        marker.addTo(poiLayerRef.current);
       });
+
+      if (places.length > 0) {
+        setPoiStatus({
+          tone: res.isFallback ? "fallback" : "ok",
+          category,
+          text: `Showing ${places.length} ${nounPlural}${res.isFallback ? " (verified local directory)" : " nearby"}`
+        });
+      } else {
+        setPoiStatus({
+          tone: "empty",
+          category,
+          text: `No ${nounPlural} found within 8 km`
+        });
+      }
     } catch {
-      // Rate-limit or transient POI lookup failure handled safely
-    } finally {
-      setIsScanningPoi(false);
+      if (!controller.signal.aborted) {
+        setPoiStatus({
+          tone: "empty",
+          category,
+          text: `Unable to load ${nounPlural} right now`
+        });
+      }
     }
+  };
+
+  runPoiScanRef.current = runPoiScan;
+
+  const handleScanPoi = (category) => {
+    if (!mapInstanceRef.current || !poiLayerRef.current) return;
+
+    if (nearbyPoiType === category) {
+      poiAbortRef.current?.abort();
+      poiLayerRef.current.clearLayers();
+      lastPoiCenterRef.current = null;
+      nearbyPoiTypeRef.current = null;
+      setNearbyPoiType(null);
+      setPoiStatus(null);
+      return;
+    }
+
+    poiLayerRef.current.clearLayers();
+    nearbyPoiTypeRef.current = category;
+    setNearbyPoiType(category);
+    runPoiScan(category);
   };
 
   return (
@@ -639,17 +763,18 @@ export default function InteractiveMap({
 
           {/* EV Charging Scanner */}
           <button
+            type="button"
             onClick={() => handleScanPoi("ev_charging_stations")}
-            disabled={isScanningPoi}
+            aria-pressed={nearbyPoiType === "ev_charging_stations"}
             className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
               nearbyPoiType === "ev_charging_stations"
-                ? "bg-slate-900 text-white border-slate-900"
+                ? "bg-teal-700 text-white border-teal-700"
                 : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
             }`}
-            title="Scan EV Charging Stations within 3km"
+            title="Show EV Charging Stations within 8 km"
           >
             <Zap
-              className={`w-4 h-4 ${nearbyPoiType === "ev_charging_stations" ? "text-amber-300" : "text-slate-600"}`}
+              className={`w-4 h-4 ${nearbyPoiType === "ev_charging_stations" ? "text-amber-300" : "text-teal-700"}`}
               strokeWidth={1.75}
             />
             <span>EV Stations</span>
@@ -657,17 +782,18 @@ export default function InteractiveMap({
 
           {/* Petrol Pumps Scanner */}
           <button
+            type="button"
             onClick={() => handleScanPoi("fuel_stations")}
-            disabled={isScanningPoi}
+            aria-pressed={nearbyPoiType === "fuel_stations"}
             className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
               nearbyPoiType === "fuel_stations"
-                ? "bg-amber-700 text-white border-amber-700"
+                ? "bg-amber-600 text-white border-amber-600"
                 : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
             }`}
-            title="Scan Petrol Pumps within 3km"
+            title="Show Petrol Pumps within 8 km"
           >
             <Fuel
-              className={`w-4 h-4 ${nearbyPoiType === "fuel_stations" ? "text-white" : "text-slate-600"}`}
+              className={`w-4 h-4 ${nearbyPoiType === "fuel_stations" ? "text-white" : "text-amber-600"}`}
               strokeWidth={1.75}
             />
             <span>Petrol Pumps</span>
@@ -685,6 +811,22 @@ export default function InteractiveMap({
           </button>
         </div>
       </div>
+
+      {/* Live POI Status Pill (Shown below control bar when EV/Petrol layer is active) */}
+      {poiStatus && !clickedAddress && (
+        <div className="absolute top-14 left-3 z-20 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full px-3 py-1 shadow-sm inline-flex items-center gap-2 text-[11px] font-medium text-[#0F172A]">
+          <span
+            className={`w-2 h-2 rounded-full flex-shrink-0 ${
+              poiStatus.tone === "loading"
+                ? "bg-[#1D4ED8] animate-pulse"
+                : poiStatus.category === "ev_charging_stations"
+                ? "bg-teal-600"
+                : "bg-amber-600"
+            }`}
+          />
+          <span>{poiStatus.text}</span>
+        </div>
+      )}
 
       {/* Reverse Geocode Click Toast */}
       {clickedAddress && (
