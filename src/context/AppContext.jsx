@@ -787,30 +787,44 @@ export function AppProvider({ children }) {
     } catch {}
   };
 
-  // Delete Listing (requires verified session & ownership/admin check)
+  // Delete Listing (requires verified session & ownership/admin check; clears listings + regionalListings)
   const deleteListing = async (id) => {
     const verifiedUser = await verifyActiveSession();
-    const target = listings.find((item) => item.id === id);
-    if (!isAuthorizedListingOwner(target, verifiedUser)) {
+    const targetId = String(id);
+    const target =
+      listings.find((item) => String(item.id) === targetId) ||
+      (Array.isArray(regionalListings)
+        ? regionalListings.find((item) => String(item.id) === targetId)
+        : null);
+
+    if (target && !isAuthorizedListingOwner(target, verifiedUser)) {
       throw new Error("Unauthorized: You can only delete your own parking spaces.");
     }
 
-    const prevListings = listings;
-    setListings((prev) => prev.filter((item) => item.id !== id));
-
     if (auth?.isSupabaseConfigured) {
+      await supabaseDataService.deleteListing(id);
+    } else {
       try {
-        await supabaseDataService.deleteListing(id);
-        return;
-      } catch (err) {
-        setListings(prevListings);
-        throw err;
-      }
+        await atlasMaps.deleteListing(id);
+      } catch {}
     }
 
-    try {
-      await atlasMaps.deleteListing(id);
-    } catch {}
+    setListings((prev) => prev.filter((item) => String(item.id) !== targetId));
+    setRegionalListings((prev) =>
+      Array.isArray(prev) ? prev.filter((item) => String(item.id) !== targetId) : prev
+    );
+    setSelectedListing((prev) =>
+      prev && String(prev.id) === targetId ? null : prev
+    );
+    setSavedSpotIds((prev) => {
+      const next = prev.filter((spotId) => String(spotId) !== targetId);
+      try {
+        if (user?.id) {
+          localStorage.setItem(`parkit_saved_spots_${user.id}`, JSON.stringify(next));
+        }
+      } catch {}
+      return next;
+    });
   };
 
   // Double booking & slot conflict detection

@@ -622,19 +622,29 @@ export const supabaseDataService = {
   },
 
   /**
-   * Delete parking space listing (ownership & session verified)
+   * Delete parking space listing (relies on Supabase RLS auth.uid() = coalesce(host_id, user_id) or admin)
    */
   async deleteListing(id) {
     if (!isSupabaseConfigured) return;
-    const authUser = await requireActiveSupabaseUser();
-    await verifyListingOwnershipOrAdmin(id, authUser.id);
+    await requireActiveSupabaseUser();
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("listings")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .select("id");
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message || "Failed to delete parking space.");
+    }
+
+    if (!Array.isArray(data) || data.length === 0) {
+      throw new Error(
+        "Unable to delete parking space. Ensure you own this listing and try again."
+      );
+    }
+
+    return data[0];
   },
 
   /**
