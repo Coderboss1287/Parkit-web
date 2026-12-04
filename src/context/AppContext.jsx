@@ -17,6 +17,17 @@ import {
   enforceActionCooldown,
   generateSecureGatePin
 } from "../utils/security";
+import {
+  STORAGE_KEYS_NAV,
+  getInitialActiveTab,
+  isSupabaseAuthHash,
+  parseTabFromHash,
+  modeToTab,
+  tabToMode,
+  safeGetSessionItem,
+  safeSetSessionItem,
+  syncUrlHashForTab
+} from "../utils/navigationPersistence";
 
 const AppContext = createContext();
 
@@ -82,9 +93,36 @@ export function AppProvider({ children }) {
   };
 
   // Current view mode: 'landing' | 'purpose_select' | 'rent_it' | 'give_to_rent'
-  const [activeMode, setActiveMode] = useState(() => {
-    return "landing";
+  const initialTabRef = React.useRef(null);
+  if (initialTabRef.current === null) {
+    initialTabRef.current = getInitialActiveTab();
+  }
+
+  const [activeMode, setActiveModeState] = useState(() => {
+    const savedLastMode = safeGetSessionItem(STORAGE_KEYS_NAV.LAST_MODE);
+    return tabToMode(initialTabRef.current, savedLastMode || "landing");
   });
+
+  const pendingBookingsRestoreRef = React.useRef(initialTabRef.current === "bookings");
+  const authLoadingRef = React.useRef(authLoading);
+  authLoadingRef.current = authLoading;
+  const userIdRef = React.useRef(user?.id || null);
+  userIdRef.current = user?.id || null;
+  const activeModeRef = React.useRef(activeMode);
+  activeModeRef.current = activeMode;
+
+  const setActiveMode = React.useCallback((nextMode, { replaceHash = false } = {}) => {
+    setActiveModeState(nextMode);
+    const nextTab = modeToTab(nextMode);
+    safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, nextMode);
+    safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, nextTab);
+    if (
+      typeof window !== "undefined" &&
+      (safeGetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN) === "true" || parseTabFromHash(window.location.hash))
+    ) {
+      syncUrlHashForTab(nextTab, { replace: replaceHash });
+    }
+  }, []);
 
   const [showAuthModal, setShowAuthModalState] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState("signup"); // 'signup' | 'login'
@@ -179,11 +217,26 @@ export function AppProvider({ children }) {
   };
 
   const setShowMyBookings = (open) => {
-    if (open && !user) {
+    const shouldOpen = Boolean(open);
+    if (shouldOpen && !user) {
       requireAuthenticatedModal("login");
       return;
     }
-    setShowMyBookingsState(Boolean(open));
+    setShowMyBookingsState(shouldOpen);
+    if (shouldOpen) {
+      safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, activeMode);
+      safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "bookings");
+      syncUrlHashForTab("bookings");
+    } else {
+      const underlyingTab = modeToTab(activeMode);
+      safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, underlyingTab);
+      if (
+        typeof window !== "undefined" &&
+        (safeGetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN) === "true" || parseTabFromHash(window.location.hash))
+      ) {
+        syncUrlHashForTab(underlyingTab);
+      }
+    }
   };
 
   const setShowAddListing = (open) => {
@@ -421,11 +474,16 @@ export function AppProvider({ children }) {
     };
   }, [chatListing, auth?.isSupabaseConfigured]);
 
-  // Enforce clean unauthenticated state & purge stale demo keys from localStorage
+  // Enforce clean unauthenticated state & restore pending bookings modal ONLY after auth restoration finishes
   const userId = user?.id || null;
   useEffect(() => {
     clearStaleLocalUserKeys();
-    if (!authLoading && !userId) {
+    if (authLoading) {
+      return;
+    }
+
+    if (!userId) {
+      pendingBookingsRestoreRef.current = false;
       setBookings([]);
       setMessages({});
       setSavedSpotIds([]);
@@ -439,9 +497,9 @@ export function AppProvider({ children }) {
         localStorage.removeItem(STORAGE_KEYS.MESSAGES);
       } catch {}
       if (activeMode !== "landing") {
-        setActiveMode("landing");
+        setActiveMode("landing", { replaceHash: true });
       }
-    } else if (userId) {
+    } else {
       try {
         const rawSaved = localStorage.getItem(`parkit_saved_spots_${userId}`);
         if (rawSaved) {
@@ -449,8 +507,60 @@ export function AppProvider({ children }) {
           if (Array.isArray(parsed)) setSavedSpotIds(parsed);
         }
       } catch {}
+
+      if (pendingBookingsRestoreRef.current) {
+        pendingBookingsRestoreRef.current = false;
+        setShowMyBookingsState(true);
+        safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "bookings");
+        syncUrlHashForTab("bookings", { replace: true });
+      }
     }
-  }, [authLoading, userId, activeMode]);
+  }, [authLoading, userId, activeMode, setActiveMode]);
+
+  // Listen to browser Back/Forward hash changes to switch tabs cleanly without re-running full preloader
+  useEffect(() => {
+    const handleHashChange = () => {
+      const currentHash = window.location.hash || "";
+      if (isSupabaseAuthHash(currentHash)) return;
+      const tab = parseTabFromHash(currentHash);
+      if (!tab) return;
+
+      if (tab === "bookings") {
+        if (authLoadingRef.current) {
+          pendingBookingsRestoreRef.current = true;
+          return;
+        }
+        if (!userIdRef.current) {
+          requireAuthenticatedModal("login");
+          return;
+        }
+        safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "bookings");
+        setShowMyBookingsState(true);
+        return;
+      }
+
+      const nextMode = tabToMode(tab, activeModeRef.current);
+      setShowMyBookingsState(false);
+      if (nextMode !== activeModeRef.current) {
+        if (
+          !authLoadingRef.current &&
+          !userIdRef.current &&
+          (nextMode === "rent_it" || nextMode === "give_to_rent" || nextMode === "purpose_select")
+        ) {
+          setAuthRedirectMode(nextMode);
+          setAuthInitialMode("signup");
+          setShowAuthModalState(true);
+          return;
+        }
+        setActiveModeState(nextMode);
+        safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, nextMode);
+      }
+      safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, tab);
+    };
+
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.LISTINGS, JSON.stringify(listings));
@@ -472,8 +582,8 @@ export function AppProvider({ children }) {
 
   // Route Protection & Synced Mode Switch Behind Double-Stairs Curtain
   const changeMode = (newMode, options = {}) => {
-    const { bypassAuthGate = false } = options;
-    if (newMode === activeMode) return;
+    const { bypassAuthGate = false, skipTransition = false } = options;
+    if (newMode === activeMode && !showMyBookings) return;
 
     // Route Protection: Prevent unauthorized access to protected views/dashboards
     if (
@@ -484,6 +594,21 @@ export function AppProvider({ children }) {
       setAuthRedirectMode(newMode);
       setAuthInitialMode("signup");
       setShowAuthModalState(true);
+      return;
+    }
+
+    safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+    setShowMyBookingsState(false);
+
+    if (skipTransition) {
+      if (modeSwitchTimerRef.current) {
+        clearTimeout(modeSwitchTimerRef.current);
+        modeSwitchTimerRef.current = null;
+      }
+      setActiveMode(newMode);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
       return;
     }
 

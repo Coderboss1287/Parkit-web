@@ -13,6 +13,14 @@ import GiveToRentDashboard from "./components/GiveToRentDashboard";
 import MyBookingsModal from "./components/MyBookingsModal";
 import AddListingModal from "./components/AddListingModal";
 import ParkitAIModal from "./components/ParkitAIModal";
+import {
+  STORAGE_KEYS_NAV,
+  hasDeepLinkOrSavedSession,
+  modeToTab,
+  parseTabFromHash,
+  safeSetSessionItem,
+  syncUrlHashForTab
+} from "./utils/navigationPersistence";
 
 function AppContent() {
   const {
@@ -37,23 +45,42 @@ function AppContent() {
   } = useApp();
 
   const { isPasswordRecovery } = useAuth();
-  const [entryStage, setEntryStage] = useState("intro"); // 'intro' | 'auth' | 'site'
+  const [entryStage, setEntryStage] = useState(() =>
+    hasDeepLinkOrSavedSession() ? "site" : "intro"
+  ); // 'intro' | 'auth' | 'site'
 
   useEffect(() => {
     if (isPasswordRecovery) {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
       if (setAuthInitialMode) setAuthInitialMode("recovery");
       setEntryStage("site");
       setShowAuthModal(true);
       return;
     }
 
+    // Automatically bypass intro screen when an authenticated Supabase session finishes restoring
+    if (entryStage === "intro" && !authLoading && user) {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+      setEntryStage("site");
+      syncUrlHashForTab(showMyBookings ? "bookings" : modeToTab(activeMode), { replace: true });
+      return;
+    }
+
     if (entryStage === "auth" && !authLoading && user) {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
       setShowAuthModal(false);
       if (!isTransitioning) {
         triggerModeTransition();
       }
       setEntryStage("site");
       return;
+    }
+
+    if (entryStage === "site") {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+      if (!window.location.hash) {
+        syncUrlHashForTab(showMyBookings ? "bookings" : modeToTab(activeMode), { replace: true });
+      }
     }
 
     if (entryStage === "site" && user && showAuthModal && !isPasswordRecovery) {
@@ -64,6 +91,8 @@ function AppContent() {
     entryStage,
     authLoading,
     user,
+    activeMode,
+    showMyBookings,
     isTransitioning,
     triggerModeTransition,
     showAuthModal,
@@ -73,8 +102,10 @@ function AppContent() {
 
   const handleIntroContinue = () => {
     if (!authLoading && user) {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
       triggerModeTransition();
       setEntryStage("site");
+      syncUrlHashForTab(modeToTab(activeMode), { replace: true });
       return;
     }
 
@@ -86,7 +117,8 @@ function AppContent() {
 
   const handleIntroListSpace = () => {
     if (!authLoading && user) {
-      setActiveMode("give_to_rent");
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+      setActiveMode("give_to_rent", { replaceHash: true });
       triggerModeTransition();
       setEntryStage("site");
       return;
@@ -99,11 +131,28 @@ function AppContent() {
   };
 
   const handleSkipToExplore = () => {
+    safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
     setShowAuthModal(false);
-    setActiveMode("landing");
+    setActiveMode("landing", { replaceHash: true });
     triggerModeTransition();
     setEntryStage("site");
   };
+
+  // Hold cleanly on a lightweight spinner while Supabase finishes session restoration
+  // on initial check or when restoring a protected tab/hash so we never kick users to Intro prematurely.
+  const currentHashTab =
+    typeof window !== "undefined" ? parseTabFromHash(window.location.hash) : null;
+  const isWaitingProtectedRestore =
+    entryStage === "site" && (activeMode !== "landing" || currentHashTab === "bookings");
+
+  if (authLoading && (entryStage === "intro" || isWaitingProtectedRestore)) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] text-[#0F172A] px-4">
+        <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-[#1D4ED8] animate-spin mb-3" />
+        <p className="text-xs font-medium text-slate-500">Restoring your workspace...</p>
+      </div>
+    );
+  }
 
   // Stage 1: Staggered Typographic Opening Intro
   if (entryStage === "intro") {
