@@ -91,6 +91,7 @@ export default function InteractiveMap({
 
     const baseOpts = {
       attribution: styleObj.attribution,
+      className: styleObj.id === "streets" ? "parkit-gmaps-tiles" : "",
       maxNativeZoom: styleObj.maxNativeZoom || 19,
       maxZoom: styleObj.maxZoom || 20,
       zIndex: 1
@@ -269,32 +270,33 @@ export default function InteractiveMap({
       const isOfficial = Boolean(listing.isVerifiedOfficial);
       const safePrice = escapeHtml(String(clampNumber(listing.hourlyPrice, 0, 100000, 0)));
 
-      let pinBg = isOfficial ? "bg-emerald-700" : "bg-blue-700";
-      let pinBorder = "border-white";
-      let pointerColor = isOfficial ? "bg-emerald-700" : "bg-blue-700";
+      let pinBg = "bg-white text-[#0F172A] border-[#CBD5E1]";
+      let pointerColor = "bg-white border-r border-b border-[#CBD5E1]";
 
       if (isSelected) {
-        pinBg = "bg-slate-900";
-        pinBorder = "border-white ring-2 ring-blue-700/40 scale-105";
-        pointerColor = "bg-slate-900";
+        pinBg = "bg-[#1D4ED8] text-white border-[#1D4ED8] ring-2 ring-[#1D4ED8]/25 scale-105";
+        pointerColor = "bg-[#1D4ED8]";
       } else if (!isAvailable) {
-        pinBg = "bg-slate-400";
-        pinBorder = "border-slate-200";
-        pointerColor = "bg-slate-400";
+        pinBg = "bg-slate-100 text-slate-400 border-slate-200";
+        pointerColor = "bg-slate-100 border-r border-b border-slate-200";
       }
 
       const officialLabel =
         listing.officialMeta?.feeStatus === "Free" ? "Free" : "Public";
 
+      const officialBadgeBg = isSelected
+        ? "bg-white/20 text-white"
+        : "bg-[#059669] text-white";
+
       const badgeContent = isOfficial
-        ? `<span class="w-4 h-4 rounded bg-white/20 flex items-center justify-center font-semibold text-[10px]">P</span><span>${escapeHtml(officialLabel)}</span>`
-        : `<span>₹${safePrice}</span><span class="text-[10px] font-normal opacity-85">/hr</span>`;
+        ? `<span class="w-4 h-4 rounded ${officialBadgeBg} flex items-center justify-center font-semibold text-[10px]">P</span><span>${escapeHtml(officialLabel)}</span>`
+        : `<span>₹${safePrice}</span><span class="text-[10px] font-normal ${isSelected ? "opacity-90" : "text-slate-500"}">/hr</span>`;
 
       const iconHtml = `
         <div class="custom-marker relative cursor-pointer group transition-transform duration-150 ${
           isSelected ? "scale-105 z-50" : "hover:scale-105"
         }">
-          <div class="px-2.5 py-1 rounded-md ${pinBg} ${pinBorder} border shadow-sm text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap">
+          <div class="px-2.5 py-1 rounded-md ${pinBg} border shadow-sm font-semibold text-xs flex items-center gap-1 whitespace-nowrap">
             ${badgeContent}
           </div>
           <div class="w-2 h-2 ${pointerColor} rotate-45 mx-auto -mt-1"></div>
@@ -436,29 +438,36 @@ export default function InteractiveMap({
     searchCoords?.lng
   ]);
 
-  // Render Route Polyline on Map (Turn-by-Turn activeRoute or Live Selection Route)
+  // Render Route Polyline on Map (Google-Maps solid #1D4ED8 route with #93C5FD casing)
   useEffect(() => {
     if (!mapInstanceRef.current || !routeLayerRef.current) return;
     routeLayerRef.current.clearLayers();
 
-    if (activeRoute && activeRoute.leafletCoords && activeRoute.leafletCoords.length > 0) {
-      const underlay = L.polyline(activeRoute.leafletCoords, {
-        color: "#0F172A",
-        weight: 6,
-        opacity: 0.18,
+    const drawCasedRoute = (coords, interactive = false) => {
+      const casing = L.polyline(coords, {
+        color: "#93C5FD",
+        weight: 8,
+        opacity: 0.78,
         lineCap: "round",
-        lineJoin: "round"
+        lineJoin: "round",
+        interactive
       }).addTo(routeLayerRef.current);
 
-      const mainLine = L.polyline(activeRoute.leafletCoords, {
+      const mainLine = L.polyline(coords, {
         color: "#1D4ED8",
-        weight: 4,
-        opacity: 0.95,
+        weight: 4.5,
+        opacity: 0.98,
         lineCap: "round",
-        lineJoin: "round"
+        lineJoin: "round",
+        interactive
       }).addTo(routeLayerRef.current);
 
-      underlay.bringToBack();
+      casing.bringToBack();
+      return mainLine;
+    };
+
+    if (activeRoute && activeRoute.leafletCoords && activeRoute.leafletCoords.length > 0) {
+      const mainLine = drawCasedRoute(activeRoute.leafletCoords, true);
       mapInstanceRef.current.fitBounds(mainLine.getBounds(), {
         padding: [60, 60]
       });
@@ -467,15 +476,7 @@ export default function InteractiveMap({
 
     if (selectionRoute && selectionRoute.leafletCoords && selectionRoute.leafletCoords.length > 0) {
       const coords = selectionRoute.leafletCoords;
-      L.polyline(coords, {
-        color: "#1D4ED8",
-        weight: selectionRoute.isStreetRoute ? 4 : 3,
-        opacity: selectionRoute.isStreetRoute ? 0.9 : 0.78,
-        dashArray: selectionRoute.isStreetRoute ? undefined : "6, 8",
-        lineCap: "round",
-        lineJoin: "round",
-        interactive: false
-      }).addTo(routeLayerRef.current);
+      drawCasedRoute(coords, false);
 
       // Subtle anchor dots at route endpoints
       const startPt = coords[0];
@@ -484,7 +485,7 @@ export default function InteractiveMap({
         L.circleMarker(pt, {
           radius: 4.5,
           color: "#1D4ED8",
-          weight: 2,
+          weight: 2.5,
           fillColor: "#FFFFFF",
           fillOpacity: 1,
           interactive: false
@@ -594,22 +595,26 @@ export default function InteractiveMap({
         const safeDistance = escapeHtml(formatMetricDistance(p.distance_km));
         const safeNavUrl = escapeHtml(buildGoogleMapsNavigateUrl(p.latitude, p.longitude));
 
-        const badgeColor = isEv ? "#0D9488" : "#D97706";
-        const badgeLabel = isEv ? "⚡ EV Charging" : "⛽ Petrol Pump";
+        const badgeColor = isEv ? "#059669" : "#0284C7";
+        const badgeLabel = isEv ? "EV Charging" : "Petrol Pump";
+        const pinGlyphSvg = isEv
+          ? `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white fill-current" aria-hidden="true"><path d="M13 2L4.5 13.5h6L9.5 22l10-12.5h-6.2L13 2z"/></svg>`
+          : `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 11h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0v-7l-3-3"/><path d="M2 22h14"/><path d="M6 7h6v4H6z"/></svg>`;
 
         const iconHtml = `
-          <div class="px-2 py-1 rounded-full shadow-sm border-2 border-white text-white font-semibold text-[11px] flex items-center gap-1 whitespace-nowrap ${
-            isEv ? "bg-teal-600" : "bg-amber-600"
-          }">
-            <span aria-hidden="true">${isEv ? "⚡" : "⛽"}</span>
-            <span class="truncate max-w-[96px]">${safeName}</span>
+          <div
+            class="w-8 h-8 rounded-full shadow-sm border-2 border-white flex items-center justify-center transition-transform duration-150 hover:scale-110"
+            style="background-color:${badgeColor};box-shadow:0 0 0 1px ${isEv ? "#10B981" : "#1E40AF"};"
+            title="${safeName}"
+          >
+            ${pinGlyphSvg}
           </div>
         `;
         const icon = L.divIcon({
           className: "poi-custom-marker",
           html: iconHtml,
-          iconSize: [128, 28],
-          iconAnchor: [64, 14]
+          iconSize: [32, 32],
+          iconAnchor: [16, 16]
         });
 
         const popupHtml = `
@@ -620,7 +625,7 @@ export default function InteractiveMap({
             </div>
             <div class="text-xs font-bold text-slate-900 leading-snug">${safeName}</div>
             ${safeOperator ? `<div class="text-[11px] font-medium text-slate-600 mt-0.5">Operator: ${safeOperator}</div>` : ""}
-            ${safePower ? `<div class="text-[11px] font-medium text-teal-700 mt-0.5">Output: ${safePower}</div>` : ""}
+            ${safePower ? `<div class="text-[11px] font-medium text-[#059669] mt-0.5">Output: ${safePower}</div>` : ""}
             ${safeAddress ? `<div class="text-[11px] text-slate-500 mt-0.5">${safeAddress}</div>` : ""}
             <div class="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-slate-200">
               <a href="${safeNavUrl}" target="_blank" rel="noopener noreferrer" style="background:#1D4ED8;color:#FFFFFF;" class="flex-1 text-center py-1 px-2 rounded-md text-[11px] font-semibold no-underline">Navigate ↗</a>
@@ -768,13 +773,13 @@ export default function InteractiveMap({
             aria-pressed={nearbyPoiType === "ev_charging_stations"}
             className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
               nearbyPoiType === "ev_charging_stations"
-                ? "bg-teal-700 text-white border-teal-700"
+                ? "bg-[#059669] text-white border-[#059669]"
                 : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
             }`}
             title="Show EV Charging Stations within 8 km"
           >
             <Zap
-              className={`w-4 h-4 ${nearbyPoiType === "ev_charging_stations" ? "text-amber-300" : "text-teal-700"}`}
+              className={`w-4 h-4 ${nearbyPoiType === "ev_charging_stations" ? "text-white" : "text-[#059669]"}`}
               strokeWidth={1.75}
             />
             <span>EV Stations</span>
@@ -787,13 +792,13 @@ export default function InteractiveMap({
             aria-pressed={nearbyPoiType === "fuel_stations"}
             className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
               nearbyPoiType === "fuel_stations"
-                ? "bg-amber-600 text-white border-amber-600"
+                ? "bg-[#0284C7] text-white border-[#0284C7]"
                 : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
             }`}
             title="Show Petrol Pumps within 8 km"
           >
             <Fuel
-              className={`w-4 h-4 ${nearbyPoiType === "fuel_stations" ? "text-white" : "text-amber-600"}`}
+              className={`w-4 h-4 ${nearbyPoiType === "fuel_stations" ? "text-white" : "text-[#0284C7]"}`}
               strokeWidth={1.75}
             />
             <span>Petrol Pumps</span>
@@ -820,8 +825,8 @@ export default function InteractiveMap({
               poiStatus.tone === "loading"
                 ? "bg-[#1D4ED8] animate-pulse"
                 : poiStatus.category === "ev_charging_stations"
-                ? "bg-teal-600"
-                : "bg-amber-600"
+                ? "bg-[#059669]"
+                : "bg-[#0284C7]"
             }`}
           />
           <span>{poiStatus.text}</span>
