@@ -62,50 +62,54 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
-// Available tile styles (100% Key-Free CartoDB Voyager / Positron / Esri / OpenTopoMap)
+// Available tile styles (100% Key-Free, Unwatermarked Esri / OpenTopoMap)
+const STREETS_STYLE = {
+  id: "streets",
+  name: "Streets",
+  url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  overlayUrl: null,
+  filter: "none",
+  attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, METI, OpenStreetMap contributors',
+  maxNativeZoom: 19,
+  maxZoom: 20
+};
+
+const TERRAIN_STYLE = {
+  id: "terrain",
+  name: "Terrain",
+  url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+  overlayUrl: null,
+  subdomains: "abc",
+  filter: "none",
+  attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap',
+  maxNativeZoom: 17,
+  maxZoom: 20
+};
+
 export const ATLAS_MAP_STYLES = {
-  voyager: {
-    id: "voyager",
-    name: "Streets",
-    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    filter: "none",
-    subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    maxZoom: 20
-  },
-  minimal: {
-    id: "minimal",
-    name: "Minimal",
-    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-    filter: "none",
-    subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    maxZoom: 20
-  },
-  dark: {
-    id: "dark",
-    name: "Dark Mode",
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    filter: "none",
-    subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    maxZoom: 20
-  },
+  streets: STREETS_STYLE,
+  voyager: STREETS_STYLE,
+  terrain: TERRAIN_STYLE,
+  topo: TERRAIN_STYLE,
   satellite: {
     id: "satellite",
     name: "Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
     filter: "none",
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
-    maxZoom: 19
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, IGN, GIS User Community',
+    maxNativeZoom: 19,
+    maxZoom: 20
   },
-  topo: {
-    id: "topo",
-    name: "Terrain & Topo",
-    url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+  dark: {
+    id: "dark",
+    name: "Dark",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
     filter: "none",
-    attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap',
-    maxZoom: 17
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+    maxNativeZoom: 16,
+    maxZoom: 20
   }
 };
 

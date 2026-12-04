@@ -12,12 +12,10 @@ import {
   Footprints,
   LocateFixed,
   Bookmark,
-  Hexagon,
   Info
 } from "lucide-react";
 import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
 import { buildGoogleMapsNavigateUrl } from "../services/officialParkingService";
-import { buildHexSearchGrid } from "../utils/spatialSearch";
 import {
   escapeHtml,
   isValidCoordinate,
@@ -55,7 +53,7 @@ export default function InteractiveMap({
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
-  const hexGridLayerRef = useRef(null);
+  const tileOverlayRef = useRef(null);
   const markersLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
@@ -63,8 +61,7 @@ export default function InteractiveMap({
   const routeCacheRef = useRef(new Map());
 
   // Map state
-  const [currentStyle, setCurrentStyle] = useState("voyager");
-  const [showHexGrid, setShowHexGrid] = useState(true);
+  const [currentStyle, setCurrentStyle] = useState("streets");
   const [selectionRoute, setSelectionRoute] = useState(null);
   const [internalRoute, setInternalRoute] = useState(null);
   const [routeProfile, setRouteProfile] = useState("driving");
@@ -74,6 +71,45 @@ export default function InteractiveMap({
   const [clickedAddress, setClickedAddress] = useState(null);
 
   const activeRoute = externalRoute || internalRoute;
+
+  const attachBaseLayers = (map, styleKey) => {
+    const styleObj = ATLAS_MAP_STYLES[styleKey] || ATLAS_MAP_STYLES.streets;
+
+    if (tileOverlayRef.current) {
+      tileOverlayRef.current.remove();
+      tileOverlayRef.current = null;
+    }
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+      tileLayerRef.current = null;
+    }
+
+    const baseOpts = {
+      attribution: styleObj.attribution,
+      maxNativeZoom: styleObj.maxNativeZoom || 19,
+      maxZoom: styleObj.maxZoom || 20,
+      zIndex: 1
+    };
+    if (styleObj.subdomains) {
+      baseOpts.subdomains = styleObj.subdomains;
+    }
+
+    tileLayerRef.current = L.tileLayer(styleObj.url, baseOpts).addTo(map);
+
+    // Hybrid reference labels (e.g., Satellite road/place names & Dark road network)
+    if (styleObj.overlayUrl) {
+      tileOverlayRef.current = L.tileLayer(styleObj.overlayUrl, {
+        maxNativeZoom: styleObj.maxNativeZoom || 19,
+        maxZoom: styleObj.maxZoom || 20,
+        zIndex: 2
+      }).addTo(map);
+    }
+
+    const tilePane = map.getPane("tilePane");
+    if (tilePane) {
+      tilePane.style.filter = styleObj.filter || "none";
+    }
+  };
 
   // Initialize Leaflet Map
   useEffect(() => {
@@ -89,24 +125,12 @@ export default function InteractiveMap({
       attributionControl: false
     });
 
-    const initialStyleConfig = ATLAS_MAP_STYLES[currentStyle] || ATLAS_MAP_STYLES.voyager;
-    tileLayerRef.current = L.tileLayer(initialStyleConfig.url, {
-      subdomains: initialStyleConfig.subdomains || "abc",
-      attribution: initialStyleConfig.attribution,
-      maxZoom: initialStyleConfig.maxZoom || 20
-    }).addTo(map);
-
-    // Apply CSS filter ONLY to tilePane so markers and routes keep true colors
-    const tilePane = map.getPane("tilePane");
-    if (tilePane) {
-      tilePane.style.filter = initialStyleConfig.filter || "none";
-    }
+    attachBaseLayers(map, currentStyle);
 
     // Flat architectural zoom controls + clean attribution
     L.control.zoom({ position: "bottomright" }).addTo(map);
     L.control.attribution({ position: "bottomright", prefix: false }).addTo(map);
 
-    hexGridLayerRef.current = L.layerGroup().addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     poiLayerRef.current = L.layerGroup().addTo(map);
@@ -145,28 +169,16 @@ export default function InteractiveMap({
     return () => {
       map.remove();
       mapInstanceRef.current = null;
+      tileLayerRef.current = null;
+      tileOverlayRef.current = null;
     };
   }, []);
 
-  // Tile layer switcher with clean subdomain & attribution replacement
+  // Tile layer switcher across Streets, Terrain, Satellite (+ labels), and Dark (+ reference)
   const handleStyleChange = (styleKey) => {
     setCurrentStyle(styleKey);
-    const styleObj = ATLAS_MAP_STYLES[styleKey] || ATLAS_MAP_STYLES.voyager;
-    if (mapInstanceRef.current && styleObj) {
-      if (tileLayerRef.current) {
-        tileLayerRef.current.remove();
-      }
-      tileLayerRef.current = L.tileLayer(styleObj.url, {
-        subdomains: styleObj.subdomains || "abc",
-        attribution: styleObj.attribution,
-        maxZoom: styleObj.maxZoom || 20
-      }).addTo(mapInstanceRef.current);
-      tileLayerRef.current.bringToBack();
-
-      const tilePane = mapInstanceRef.current.getPane("tilePane");
-      if (tilePane) {
-        tilePane.style.filter = styleObj.filter || "none";
-      }
+    if (mapInstanceRef.current) {
+      attachBaseLayers(mapInstanceRef.current, styleKey);
     }
   };
 
@@ -223,41 +235,6 @@ export default function InteractiveMap({
       })
       .addTo(mapInstanceRef.current);
   }, [userLocation, searchCoords?.lat, searchCoords?.lng, searchCoords?.isLiveLocation, searchCoords?.label]);
-
-  // Architectural Hexagonal Spatial Search Grid Overlay (powered by spatialSearch.js)
-  useEffect(() => {
-    if (!mapInstanceRef.current || !hexGridLayerRef.current) return;
-    hexGridLayerRef.current.clearLayers();
-
-    if (!showHexGrid || !isValidCoordinate(searchCoords?.lat, searchCoords?.lng)) {
-      return;
-    }
-
-    const radiusKm = clampNumber(searchRadiusKm, 1, 50, 5);
-    const { cells } = buildHexSearchGrid(searchCoords.lat, searchCoords.lng, radiusKm, listings);
-
-    cells.forEach((cell) => {
-      L.polygon(cell.vertices, {
-        color: "#1D4ED8",
-        weight: 1,
-        opacity: cell.hasListings ? 0.55 : 0.3,
-        fillColor: cell.hasListings ? "#10B981" : "#1D4ED8",
-        fillOpacity: cell.hasListings ? 0.12 : 0.04,
-        interactive: false
-      }).addTo(hexGridLayerRef.current);
-    });
-
-    // Outer boundary ring for active search radius
-    L.circle([searchCoords.lat, searchCoords.lng], {
-      radius: radiusKm * 1000,
-      color: "#1D4ED8",
-      weight: 1,
-      opacity: 0.3,
-      dashArray: "4, 6",
-      fill: false,
-      interactive: false
-    }).addTo(hexGridLayerRef.current);
-  }, [showHexGrid, searchCoords?.lat, searchCoords?.lng, searchRadiusKm, listings]);
 
   // Parking Spot Price Pill Markers
   useEffect(() => {
@@ -609,62 +586,32 @@ export default function InteractiveMap({
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         {/* Left: Segmented Map Style Switcher & POI Tools */}
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
-          {/* Segmented Layer Switcher (Streets, Minimal, Satellite) */}
+          {/* Segmented Map Mode Switcher (Streets, Terrain, Satellite, Dark) */}
           <div
             role="group"
             aria-label="Map layer"
             className="bg-white p-0.5 rounded-lg border border-slate-200 shadow-sm inline-flex items-center text-xs font-medium"
           >
-            <button
-              type="button"
-              onClick={() => handleStyleChange("voyager")}
-              className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
-                currentStyle === "voyager"
-                  ? "bg-[#0F172A] text-white"
-                  : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
-              }`}
-            >
-              Streets
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStyleChange("minimal")}
-              className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
-                currentStyle === "minimal"
-                  ? "bg-[#0F172A] text-white"
-                  : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
-              }`}
-            >
-              Minimal
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStyleChange("satellite")}
-              className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
-                currentStyle === "satellite"
-                  ? "bg-[#0F172A] text-white"
-                  : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
-              }`}
-            >
-              Satellite
-            </button>
+            {[
+              { id: "streets", label: "Streets" },
+              { id: "terrain", label: "Terrain" },
+              { id: "satellite", label: "Satellite" },
+              { id: "dark", label: "Dark" }
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => handleStyleChange(mode.id)}
+                className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
+                  currentStyle === mode.id
+                    ? "bg-[#0F172A] text-white"
+                    : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
           </div>
-
-          {/* Hexagonal Spatial Grid Toggle Chip */}
-          <button
-            type="button"
-            onClick={() => setShowHexGrid((prev) => !prev)}
-            aria-pressed={showHexGrid}
-            title="Toggle hexagonal spatial search grid overlay"
-            className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
-              showHexGrid
-                ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
-            }`}
-          >
-            <Hexagon className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span>Hex Grid</span>
-          </button>
 
           {/* Compact Search Radius Selector (2 km / 5 km / 10 km) */}
           {typeof onRadiusChange === "function" && (
