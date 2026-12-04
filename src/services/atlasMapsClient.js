@@ -62,27 +62,38 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
-// Available tile styles (100% Key-Free OpenStreetMap / Esri / OpenTopoMap)
+// Available tile styles (100% Key-Free CartoDB Voyager / Positron / Esri / OpenTopoMap)
 export const ATLAS_MAP_STYLES = {
   voyager: {
     id: "voyager",
-    name: "Standard Streets",
-    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    filter: "contrast(1.04) saturate(1.08)",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19
+    name: "Streets",
+    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    filter: "none",
+    subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    maxZoom: 20
+  },
+  minimal: {
+    id: "minimal",
+    name: "Minimal",
+    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+    filter: "none",
+    subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    maxZoom: 20
   },
   dark: {
     id: "dark",
     name: "Dark Mode",
-    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    filter: "invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%)",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    filter: "none",
+    subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    maxZoom: 20
   },
   satellite: {
     id: "satellite",
-    name: "World Satellite",
+    name: "Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     filter: "none",
     attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',

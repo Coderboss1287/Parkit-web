@@ -1024,7 +1024,13 @@ export default function RentItDashboard() {
                   setSelectedListing(listing);
                   setIsDetailsOpen(true);
                 }}
+                onBookListing={(listing) => {
+                  setSelectedListing(listing);
+                  setBookingListing(listing);
+                }}
                 searchCoords={searchCoords}
+                searchRadiusKm={searchRadiusKm}
+                onRadiusChange={setSearchRadiusKm}
                 onCoordsChange={(coords) => applyCoordinates(coords, coords.locality || "Selected Location", coords.isLiveLocation)}
                 onMapViewportChange={handleMapViewportChange}
                 userLocation={userLocation}
@@ -1051,7 +1057,13 @@ export default function RentItDashboard() {
                 setSelectedListing(listing);
                 setIsDetailsOpen(true);
               }}
+              onBookListing={(listing) => {
+                setSelectedListing(listing);
+                setBookingListing(listing);
+              }}
               searchCoords={searchCoords}
+              searchRadiusKm={searchRadiusKm}
+              onRadiusChange={setSearchRadiusKm}
               onCoordsChange={(coords) => applyCoordinates(coords, coords.locality || "Selected Location", coords.isLiveLocation)}
               onMapViewportChange={handleMapViewportChange}
               userLocation={userLocation}

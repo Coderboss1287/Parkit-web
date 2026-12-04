@@ -1,40 +1,47 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import {
-  MapPin,
   Navigation,
   ExternalLink,
   Zap,
-  Shield,
-  Eye,
-  CheckCircle,
-  LocateFixed,
-  Layers,
-  Sparkles,
   Fuel,
   Compass,
   X,
   Car,
   Bike,
   Footprints,
-  Bookmark
+  LocateFixed,
+  Bookmark,
+  Hexagon,
+  Info
 } from "lucide-react";
 import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
 import { buildGoogleMapsNavigateUrl } from "../services/officialParkingService";
+import { buildHexSearchGrid } from "../utils/spatialSearch";
 import {
   escapeHtml,
   isValidCoordinate,
   clampNumber,
-  enforceActionCooldown,
-  sanitizeImageUrl
+  enforceActionCooldown
 } from "../utils/security";
+
+function formatMetricDistance(distanceKm) {
+  const numKm = Number(distanceKm);
+  if (!Number.isFinite(numKm) || numKm < 0) return "Nearby";
+  const meters = Math.round(numKm * 1000);
+  if (meters < 1000) return `${meters} m`;
+  return `${numKm.toFixed(1)} km`;
+}
 
 export default function InteractiveMap({
   listings,
   selectedListing,
   onSelectListing,
   onOpenDetails,
+  onBookListing,
   searchCoords,
+  searchRadiusKm = 5,
+  onRadiusChange,
   onCoordsChange,
   onMapViewportChange,
   userLocation,
@@ -48,13 +55,17 @@ export default function InteractiveMap({
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
+  const hexGridLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
   const poiLayerRef = useRef(null);
+  const routeCacheRef = useRef(new Map());
 
   // Map state
   const [currentStyle, setCurrentStyle] = useState("voyager");
+  const [showHexGrid, setShowHexGrid] = useState(true);
+  const [selectionRoute, setSelectionRoute] = useState(null);
   const [internalRoute, setInternalRoute] = useState(null);
   const [routeProfile, setRouteProfile] = useState("driving");
   const [isRouting, setIsRouting] = useState(false);
@@ -79,19 +90,23 @@ export default function InteractiveMap({
     });
 
     const initialStyleConfig = ATLAS_MAP_STYLES[currentStyle] || ATLAS_MAP_STYLES.voyager;
-    tileLayerRef.current = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    tileLayerRef.current = L.tileLayer(initialStyleConfig.url, {
+      subdomains: initialStyleConfig.subdomains || "abc",
       attribution: initialStyleConfig.attribution,
-      maxZoom: initialStyleConfig.maxZoom || 19
+      maxZoom: initialStyleConfig.maxZoom || 20
     }).addTo(map);
 
     // Apply CSS filter ONLY to tilePane so markers and routes keep true colors
     const tilePane = map.getPane("tilePane");
-    if (tilePane && initialStyleConfig.filter) {
-      tilePane.style.filter = initialStyleConfig.filter;
+    if (tilePane) {
+      tilePane.style.filter = initialStyleConfig.filter || "none";
     }
 
+    // Flat architectural zoom controls + clean attribution
     L.control.zoom({ position: "bottomright" }).addTo(map);
+    L.control.attribution({ position: "bottomright", prefix: false }).addTo(map);
 
+    hexGridLayerRef.current = L.layerGroup().addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     poiLayerRef.current = L.layerGroup().addTo(map);
@@ -133,17 +148,21 @@ export default function InteractiveMap({
     };
   }, []);
 
-  // Tile layer switcher with tilePane CSS filter isolation
+  // Tile layer switcher with clean subdomain & attribution replacement
   const handleStyleChange = (styleKey) => {
     setCurrentStyle(styleKey);
     const styleObj = ATLAS_MAP_STYLES[styleKey] || ATLAS_MAP_STYLES.voyager;
-    if (tileLayerRef.current && styleObj) {
-      tileLayerRef.current.setUrl(styleObj.url);
-      if (styleObj.maxZoom) {
-        tileLayerRef.current.options.maxZoom = styleObj.maxZoom;
+    if (mapInstanceRef.current && styleObj) {
+      if (tileLayerRef.current) {
+        tileLayerRef.current.remove();
       }
-    }
-    if (mapInstanceRef.current) {
+      tileLayerRef.current = L.tileLayer(styleObj.url, {
+        subdomains: styleObj.subdomains || "abc",
+        attribution: styleObj.attribution,
+        maxZoom: styleObj.maxZoom || 20
+      }).addTo(mapInstanceRef.current);
+      tileLayerRef.current.bringToBack();
+
       const tilePane = mapInstanceRef.current.getPane("tilePane");
       if (tilePane) {
         tilePane.style.filter = styleObj.filter || "none";
@@ -159,6 +178,7 @@ export default function InteractiveMap({
       duration: 1.0
     });
     setInternalRoute(null);
+    setSelectionRoute(null);
     setClickedAddress(null);
     if (routeLayerRef.current) {
       routeLayerRef.current.clearLayers();
@@ -203,6 +223,41 @@ export default function InteractiveMap({
       })
       .addTo(mapInstanceRef.current);
   }, [userLocation, searchCoords?.lat, searchCoords?.lng, searchCoords?.isLiveLocation, searchCoords?.label]);
+
+  // Architectural Hexagonal Spatial Search Grid Overlay (powered by spatialSearch.js)
+  useEffect(() => {
+    if (!mapInstanceRef.current || !hexGridLayerRef.current) return;
+    hexGridLayerRef.current.clearLayers();
+
+    if (!showHexGrid || !isValidCoordinate(searchCoords?.lat, searchCoords?.lng)) {
+      return;
+    }
+
+    const radiusKm = clampNumber(searchRadiusKm, 1, 50, 5);
+    const { cells } = buildHexSearchGrid(searchCoords.lat, searchCoords.lng, radiusKm, listings);
+
+    cells.forEach((cell) => {
+      L.polygon(cell.vertices, {
+        color: "#1D4ED8",
+        weight: 1,
+        opacity: cell.hasListings ? 0.55 : 0.3,
+        fillColor: cell.hasListings ? "#10B981" : "#1D4ED8",
+        fillOpacity: cell.hasListings ? 0.12 : 0.04,
+        interactive: false
+      }).addTo(hexGridLayerRef.current);
+    });
+
+    // Outer boundary ring for active search radius
+    L.circle([searchCoords.lat, searchCoords.lng], {
+      radius: radiusKm * 1000,
+      color: "#1D4ED8",
+      weight: 1,
+      opacity: 0.3,
+      dashArray: "4, 6",
+      fill: false,
+      interactive: false
+    }).addTo(hexGridLayerRef.current);
+  }, [showHexGrid, searchCoords?.lat, searchCoords?.lng, searchRadiusKm, listings]);
 
   // Parking Spot Price Pill Markers
   useEffect(() => {
@@ -279,35 +334,166 @@ export default function InteractiveMap({
     }
   }, [selectedListing, activeRoute]);
 
-  // Render Route Polyline on Map
+  // Automatic live selection route from userLocation (or searchCoords fallback) to selected spot
+  useEffect(() => {
+    if (!selectedListing || !isValidCoordinate(selectedListing.lat, selectedListing.lng)) {
+      setSelectionRoute(null);
+      return;
+    }
+
+    const origin = isValidCoordinate(userLocation?.lat, userLocation?.lng)
+      ? userLocation
+      : isValidCoordinate(searchCoords?.lat, searchCoords?.lng)
+      ? searchCoords
+      : null;
+
+    if (!origin) {
+      setSelectionRoute(null);
+      return;
+    }
+
+    const hav = atlasMaps.calculateHaversine(
+      origin.lat,
+      origin.lng,
+      selectedListing.lat,
+      selectedListing.lng
+    );
+    const straightKm = Number((hav?.distanceKm || 0).toFixed(2));
+    const straightEtaMin = Math.max(
+      1,
+      Math.round(straightKm < 0.35 ? (straightKm / 4.8) * 60 : (straightKm / 22) * 60)
+    );
+    const originType = isValidCoordinate(userLocation?.lat, userLocation?.lng) ? "GPS" : "Search";
+    const fallbackRoute = {
+      listingId: selectedListing.id,
+      distanceKm: straightKm,
+      durationMinutes: straightEtaMin,
+      originType,
+      leafletCoords: [
+        [origin.lat, origin.lng],
+        [selectedListing.lat, selectedListing.lng]
+      ],
+      isStreetRoute: false
+    };
+
+    const cacheKey = `${Number(origin.lat).toFixed(4)},${Number(origin.lng).toFixed(4)}->${Number(selectedListing.lat).toFixed(4)},${Number(selectedListing.lng).toFixed(4)}`;
+    const cached = routeCacheRef.current.get(cacheKey);
+    if (cached) {
+      setSelectionRoute({
+        ...cached,
+        listingId: selectedListing.id,
+        originType
+      });
+      return;
+    }
+
+    // Immediate zero-latency direct line + estimate before OSRM resolves
+    setSelectionRoute(fallbackRoute);
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${selectedListing.lng},${selectedListing.lat}?overview=full&geometries=geojson`;
+        const resp = await fetch(url, { signal: controller.signal });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const route = data?.routes?.[0];
+        const coords = route?.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2) return;
+
+        const leafletCoords = coords.map(([lng, lat]) => [lat, lng]);
+        const distanceKm = Number(((route.distance || 0) / 1000).toFixed(2));
+        const durationMinutes = Math.max(1, Math.round((route.duration || 0) / 60));
+        const resolved = {
+          leafletCoords,
+          distanceKm,
+          durationMinutes,
+          isStreetRoute: true
+        };
+        routeCacheRef.current.set(cacheKey, resolved);
+
+        if (!controller.signal.aborted) {
+          setSelectionRoute({
+            ...resolved,
+            listingId: selectedListing.id,
+            originType
+          });
+        }
+      } catch {
+        // Keep clean geodesic dashed fallback if offline or throttled
+      }
+    }, 120);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    selectedListing?.id,
+    selectedListing?.lat,
+    selectedListing?.lng,
+    userLocation?.lat,
+    userLocation?.lng,
+    searchCoords?.lat,
+    searchCoords?.lng
+  ]);
+
+  // Render Route Polyline on Map (Turn-by-Turn activeRoute or Live Selection Route)
   useEffect(() => {
     if (!mapInstanceRef.current || !routeLayerRef.current) return;
     routeLayerRef.current.clearLayers();
 
     if (activeRoute && activeRoute.leafletCoords && activeRoute.leafletCoords.length > 0) {
-      // Glow underlay polyline
-      const glowLine = L.polyline(activeRoute.leafletCoords, {
-        color: "#0752B5",
-        weight: 8,
-        opacity: 0.35,
+      const underlay = L.polyline(activeRoute.leafletCoords, {
+        color: "#0F172A",
+        weight: 6,
+        opacity: 0.18,
         lineCap: "round",
         lineJoin: "round"
       }).addTo(routeLayerRef.current);
 
-      // Main polyline
       const mainLine = L.polyline(activeRoute.leafletCoords, {
-        color: "#35B5F6",
-        weight: 5,
+        color: "#1D4ED8",
+        weight: 4,
         opacity: 0.95,
         lineCap: "round",
         lineJoin: "round"
       }).addTo(routeLayerRef.current);
 
+      underlay.bringToBack();
       mapInstanceRef.current.fitBounds(mainLine.getBounds(), {
         padding: [60, 60]
       });
+      return;
     }
-  }, [activeRoute]);
+
+    if (selectionRoute && selectionRoute.leafletCoords && selectionRoute.leafletCoords.length > 0) {
+      const coords = selectionRoute.leafletCoords;
+      L.polyline(coords, {
+        color: "#1D4ED8",
+        weight: selectionRoute.isStreetRoute ? 4 : 3,
+        opacity: selectionRoute.isStreetRoute ? 0.9 : 0.78,
+        dashArray: selectionRoute.isStreetRoute ? undefined : "6, 8",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false
+      }).addTo(routeLayerRef.current);
+
+      // Subtle anchor dots at route endpoints
+      const startPt = coords[0];
+      const endPt = coords[coords.length - 1];
+      [startPt, endPt].forEach((pt) => {
+        L.circleMarker(pt, {
+          radius: 4.5,
+          color: "#1D4ED8",
+          weight: 2,
+          fillColor: "#FFFFFF",
+          fillOpacity: 1,
+          interactive: false
+        }).addTo(routeLayerRef.current);
+      });
+    }
+  }, [activeRoute, selectionRoute]);
 
   // Calculate Route handler
   const handleCalculateRoute = async (targetListing, profile = routeProfile) => {
@@ -423,7 +609,7 @@ export default function InteractiveMap({
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         {/* Left: Segmented Map Style Switcher & POI Tools */}
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
-          {/* Segmented Layer Switcher */}
+          {/* Segmented Layer Switcher (Streets, Minimal, Satellite) */}
           <div
             role="group"
             aria-label="Map layer"
@@ -433,25 +619,76 @@ export default function InteractiveMap({
               type="button"
               onClick={() => handleStyleChange("voyager")}
               className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
-                currentStyle !== "satellite"
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:text-slate-900"
+                currentStyle === "voyager"
+                  ? "bg-[#0F172A] text-white"
+                  : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
               }`}
             >
               Streets
             </button>
             <button
               type="button"
+              onClick={() => handleStyleChange("minimal")}
+              className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
+                currentStyle === "minimal"
+                  ? "bg-[#0F172A] text-white"
+                  : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
+              }`}
+            >
+              Minimal
+            </button>
+            <button
+              type="button"
               onClick={() => handleStyleChange("satellite")}
               className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
                 currentStyle === "satellite"
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-[#0F172A] text-white"
+                  : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
               }`}
             >
               Satellite
             </button>
           </div>
+
+          {/* Hexagonal Spatial Grid Toggle Chip */}
+          <button
+            type="button"
+            onClick={() => setShowHexGrid((prev) => !prev)}
+            aria-pressed={showHexGrid}
+            title="Toggle hexagonal spatial search grid overlay"
+            className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
+              showHexGrid
+                ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+            }`}
+          >
+            <Hexagon className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Hex Grid</span>
+          </button>
+
+          {/* Compact Search Radius Selector (2 km / 5 km / 10 km) */}
+          {typeof onRadiusChange === "function" && (
+            <div
+              role="group"
+              aria-label="Map search radius"
+              className="bg-white p-0.5 rounded-lg border border-slate-200 shadow-sm inline-flex items-center text-xs font-medium"
+            >
+              {[2, 5, 10].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => onRadiusChange(r)}
+                  className={`px-2 py-1 rounded-md transition-colors duration-150 cursor-pointer tabular-nums ${
+                    Number(searchRadiusKm) === r
+                      ? "bg-[#0F172A] text-white"
+                      : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
+                  }`}
+                >
+                  {r} km
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* EV Charging Scanner */}
           <button
@@ -651,138 +888,114 @@ export default function InteractiveMap({
         </div>
       )}
 
-      {/* Selected Listing Floating Quick Info Preview Card (Only when not showing active route) */}
+      {/* Compact Floating Bottom-Left Route & Selection HUD Pill (When turn-by-turn drawer is closed) */}
       {selectedListing && !activeRoute && (
-        <div className="absolute bottom-4 left-4 right-4 md:left-6 md:right-auto md:w-[390px] z-20 bg-white rounded-xl p-4 shadow-md border border-slate-200">
-          <div className="flex gap-3">
-            <img
-              src={sanitizeImageUrl(selectedListing.image)}
-              alt={selectedListing.title}
-              className="w-20 h-20 rounded-lg object-cover flex-shrink-0 border border-slate-200"
-            />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                {selectedListing.isVerifiedOfficial ? (
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    Public Parking
-                  </span>
-                ) : (
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
-                    {selectedListing.category}
-                  </span>
-                )}
-
-                <div className="flex items-center gap-1.5">
-                  {onToggleSave && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleSave(selectedListing.id)}
-                      className={`p-1 rounded-md border transition-colors duration-150 cursor-pointer ${
-                        Array.isArray(savedSpotIds) && savedSpotIds.includes(selectedListing.id)
-                          ? "bg-amber-50 border-amber-300 text-amber-700"
-                          : "bg-white border-slate-200 text-slate-500 hover:text-slate-900"
-                      }`}
-                      title="Bookmark spot"
-                    >
-                      <Bookmark className="w-4 h-4" strokeWidth={1.75} />
-                    </button>
-                  )}
-
-                  {selectedListing.isVerifiedOfficial ? (
-                    <span className="text-xs font-medium text-emerald-700">
-                      {selectedListing.officialMeta?.feeStatus || "Public"}
-                    </span>
-                  ) : (
-                    <span className="text-base font-semibold text-slate-900 tabular-nums">
-                      ₹{selectedListing.hourlyPrice}
-                      <span className="text-xs font-normal text-slate-500">/hr</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-              <h4 className="text-sm font-semibold text-slate-900 truncate mt-1">
+        <div className="absolute bottom-3 left-3 right-14 sm:right-auto sm:max-w-[540px] z-20 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[#1D4ED8] flex-shrink-0" />
+              <h4 className="text-xs sm:text-sm font-semibold text-[#0F172A] truncate">
                 {selectedListing.title}
               </h4>
-              <p className="text-xs text-slate-600 truncate mt-0.5">
-                {selectedListing.address}
-              </p>
-
-              <div className="flex items-center gap-3 mt-2 text-xs text-slate-600">
-                <span className="flex items-center gap-1 font-medium text-blue-700">
-                  <Navigation className="w-4 h-4 text-blue-700" strokeWidth={1.75} />
-                  {selectedListing.distanceKm !== undefined
-                    ? `${selectedListing.distanceKm} km away`
-                    : searchCoords
-                    ? `${atlasMaps.calculateHaversine(searchCoords.lat, searchCoords.lng, selectedListing.lat, selectedListing.lng).distanceKm} km away`
-                    : "Near you"}
+              {selectedListing.isVerifiedOfficial ? (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-[#10B981] border border-emerald-200/80 flex-shrink-0">
+                  {selectedListing.officialMeta?.feeStatus || "Public"}
                 </span>
-                {selectedListing.isVerifiedOfficial ? (
-                  <span className="text-slate-600 font-medium truncate">
-                    {selectedListing.officialMeta?.parkingType || "Public Garage"}
-                  </span>
-                ) : (
-                  <span className="text-slate-700 font-medium">
-                    ★ {selectedListing.rating} ({selectedListing.reviewCount})
-                  </span>
-                )}
-              </div>
+              ) : (
+                <span className="text-xs font-semibold text-[#0F172A] tabular-nums flex-shrink-0">
+                  ₹{selectedListing.hourlyPrice}/hr
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] tabular-nums whitespace-nowrap">
+                <Navigation className="w-3 h-3 text-[#1D4ED8]" strokeWidth={2} />
+                {selectionRoute
+                  ? `${formatMetricDistance(selectionRoute.distanceKm)} • ${selectionRoute.durationMinutes} min`
+                  : selectedListing.distanceKm !== undefined
+                  ? formatMetricDistance(selectedListing.distanceKm)
+                  : "Nearby"}
+              </span>
+              <span className="text-slate-300">•</span>
+              <span className="truncate text-[11px] text-slate-500">
+                {selectionRoute?.isStreetRoute ? "Live driving route" : "Direct distance"}
+              </span>
             </div>
           </div>
 
-          {selectedListing.isVerifiedOfficial ? (
-            <div className="space-y-2.5 mt-3 pt-3 border-t border-slate-200">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                  {selectedListing.officialMeta?.parkingType || "Public Lot"}
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 truncate max-w-[180px]">
-                  {selectedListing.officialMeta?.operator || "Municipal"}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href={buildGoogleMapsNavigateUrl(
-                    selectedListing.lat,
-                    selectedListing.lng
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-2 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150"
-                >
-                  <ExternalLink className="w-4 h-4" strokeWidth={1.75} />
-                  <span>Open in Maps</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
-                  className="py-2 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                >
-                  <Eye className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
-                  <span>View Details</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-200">
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {onToggleSave && (
               <button
                 type="button"
-                onClick={() => handleCalculateRoute(selectedListing)}
-                disabled={isRouting}
-                className="py-2 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                onClick={() => onToggleSave(selectedListing.id)}
+                className={`p-1.5 rounded-lg border transition-colors duration-150 cursor-pointer ${
+                  Array.isArray(savedSpotIds) && savedSpotIds.includes(selectedListing.id)
+                    ? "bg-amber-50 border-amber-300 text-amber-700"
+                    : "bg-white border-slate-200 text-slate-500 hover:text-[#0F172A] hover:bg-slate-50"
+                }`}
+                title="Save parking spot"
+                aria-label="Save parking spot"
               >
-                <Navigation className="w-4 h-4 text-blue-700" strokeWidth={1.75} />
-                <span>{isRouting ? "Calculating..." : "Show Route"}</span>
+                <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleCalculateRoute(selectedListing)}
+              disabled={isRouting}
+              className="p-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 hover:text-[#1D4ED8] transition-colors duration-150 cursor-pointer disabled:opacity-60"
+              title="Turn-by-turn directions"
+              aria-label="Turn-by-turn directions"
+            >
+              <Compass className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing?.(selectedListing))}
+              className="p-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 hover:text-[#0F172A] transition-colors duration-150 cursor-pointer"
+              title="Inspect bay details"
+              aria-label="Inspect bay details"
+            >
+              <Info className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+
+            {selectedListing.isVerifiedOfficial ? (
+              <a
+                href={buildGoogleMapsNavigateUrl(selectedListing.lat, selectedListing.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Navigate</span>
+              </a>
+            ) : (
               <button
                 type="button"
-                onClick={() => (onOpenDetails ? onOpenDetails(selectedListing) : onSelectListing(selectedListing))}
-                className="py-2 px-3 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                onClick={() =>
+                  onBookListing
+                    ? onBookListing(selectedListing)
+                    : onOpenDetails?.(selectedListing)
+                }
+                className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-blue-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
               >
-                <CheckCircle className="w-4 h-4" strokeWidth={1.75} />
-                <span>View &amp; Book</span>
+                <span>Book Bay →</span>
               </button>
-            </div>
-          )}
+            )}
+
+            <button
+              type="button"
+              onClick={() => onSelectListing?.(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
+              title="Dismiss selection"
+              aria-label="Dismiss selection"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
       )}
     </div>
