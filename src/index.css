@@ -38,32 +38,13 @@
   background: #94A3B8;
 }
 
-/* Leaflet map container & flat architectural control overrides */
+/* Leaflet map container & clean control overrides */
 .leaflet-container {
   width: 100%;
   height: 100%;
   font-family: inherit;
   border-radius: 0.5rem;
   z-index: 0;
-  background-color: #e8eef3;
-}
-
-.leaflet-container.mode-streets,
-.leaflet-container.mode-terrain {
-  background: #e8eef3 !important;
-}
-
-.leaflet-container.mode-satellite,
-.leaflet-container.mode-dark {
-  background: #0f172a !important;
-}
-
-.leaflet-container.mode-streets .leaflet-tile-pane {
-  filter: hue-rotate(15deg) saturate(0.75) brightness(1.05) contrast(1.04);
-}
-
-.leaflet-container.measuring-mode {
-  cursor: crosshair !important;
 }
 
 .leaflet-bottom.leaflet-right {
