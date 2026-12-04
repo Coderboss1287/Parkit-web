@@ -53,6 +53,9 @@ export default function MyBookingsModal({ isOpen, onClose }) {
 
   const filteredBookings = userBookings.filter((b) => {
     if (activeTab === "all") return true;
+    if (activeTab === "confirmed") {
+      return b.status === "confirmed" || b.status === "checked_in";
+    }
     return b.status === activeTab;
   });
 
@@ -142,7 +145,11 @@ export default function MyBookingsModal({ isOpen, onClose }) {
           <div className="px-6 py-3 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto bg-slate-50">
             {[
               { id: "all", label: "All", count: userBookings.length },
-              { id: "confirmed", label: "Active", count: userBookings.filter((b) => b.status === "confirmed").length },
+              {
+                id: "confirmed",
+                label: "Active",
+                count: userBookings.filter((b) => b.status === "confirmed" || b.status === "checked_in").length
+              },
               { id: "completed", label: "Completed", count: userBookings.filter((b) => b.status === "completed").length },
               { id: "cancelled", label: "Cancelled", count: userBookings.filter((b) => b.status === "cancelled").length }
             ].map((tab) => (
@@ -191,8 +198,13 @@ export default function MyBookingsModal({ isOpen, onClose }) {
                           <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
                             {b.id}
                           </span>
-                          {b.status === "confirmed" && (
+                          {b.status === "checked_in" && (
                             <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Checked In
+                            </span>
+                          )}
+                          {b.status === "confirmed" && (
+                            <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-[#1D4ED8] border border-blue-200">
                               Active
                             </span>
                           )}

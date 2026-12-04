@@ -964,6 +964,72 @@ export function AppProvider({ children }) {
     } catch {}
   };
 
+  // Host Gate PIN / OTP Verification (updates booking to checked_in & marks Pay at Gate paid)
+  const verifyBookingGatePin = async (bookingId, enteredPin) => {
+    const verifiedUser = await verifyActiveSession();
+    const cleanPin = sanitizeText(String(enteredPin || ""), { maxLength: 8 }).trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      throw new Error("Invalid Gate PIN");
+    }
+
+    const targetBooking = bookings.find((b) => b.id === bookingId);
+    if (!targetBooking) {
+      throw new Error("Booking not found.");
+    }
+
+    const parentListing = listings.find((l) => l.id === targetBooking.listingId);
+    if (parentListing && !isAuthorizedListingOwner(parentListing, verifiedUser)) {
+      throw new Error("Unauthorized: Only the space host can check in this booking.");
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      String(bookingId || "")
+    );
+
+    if (auth?.isSupabaseConfigured && isUuid) {
+      const res = await supabaseDataService.verifyBookingGatePin(bookingId, cleanPin);
+      if (res?.verified && res.booking) {
+        setBookings((prev) =>
+          prev.map((b) =>
+            b.id === bookingId
+              ? {
+                  ...b,
+                  ...res.booking,
+                  status: "checked_in",
+                  checkedInAt: res.booking.checkedInAt || new Date().toISOString(),
+                  paymentStatus:
+                    res.booking.paymentStatus ||
+                    (b.paymentMethod === "pay_at_location" ? "paid" : b.paymentStatus),
+                  gatePin: b.userId === verifiedUser.id ? b.gatePin : null,
+                  pinCode: b.userId === verifiedUser.id ? b.pinCode : null
+                }
+              : b
+          )
+        );
+        return res.booking;
+      }
+    }
+
+    // Local / non-UUID fallback verification
+    const expectedPin = String(targetBooking.gatePin || targetBooking.pinCode || "").trim();
+    if (!expectedPin || cleanPin !== expectedPin) {
+      throw new Error("Invalid Gate PIN");
+    }
+
+    const checkedInAt = new Date().toISOString();
+    const shouldMarkPaid =
+      targetBooking.paymentMethod === "pay_at_location" && targetBooking.paymentStatus !== "paid";
+    const updatedBooking = {
+      ...targetBooking,
+      status: "checked_in",
+      checkedInAt,
+      paymentStatus: shouldMarkPaid ? "paid" : targetBooking.paymentStatus
+    };
+
+    setBookings((prev) => prev.map((b) => (b.id === bookingId ? updatedBooking : b)));
+    return updatedBooking;
+  };
+
   // Send Chat Message (requires active session, sanitization & cooldown)
   const sendChatMessage = async (listingId, text) => {
     const verifiedUser = await verifyActiveSession();
@@ -1051,6 +1117,7 @@ export function AppProvider({ children }) {
         createBooking,
         refreshBookings,
         cancelBooking,
+        verifyBookingGatePin,
         hasBookingConflict,
         messages,
         sendChatMessage,

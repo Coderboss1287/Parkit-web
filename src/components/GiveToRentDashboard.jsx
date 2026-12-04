@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Building2,
   PlusCircle,
@@ -11,11 +11,13 @@ import {
   BarChart3,
   AlertCircle,
   TrendingUp,
-  Lock
+  Lock,
+  ShieldCheck
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { isSupabaseConfigured } from "../lib/supabase";
 import { sanitizeImageUrl } from "../utils/security";
+import { formatInr } from "../utils/pricingEngine";
 import AddListingModal from "./AddListingModal";
 import ChatModal from "./ChatModal";
 
@@ -25,6 +27,8 @@ export default function GiveToRentDashboard() {
     isAuthenticated,
     listings,
     bookings,
+    refreshBookings,
+    verifyBookingGatePin,
     deleteListing,
     updateListing,
     messages,
@@ -37,6 +41,15 @@ export default function GiveToRentDashboard() {
 
   const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'spaces' | 'availability' | 'bookings' | 'earnings' | 'messages'
   const [selectedChatListing, setSelectedChatListing] = useState(null);
+  const [pinInputs, setPinInputs] = useState({});
+  const [pinErrors, setPinErrors] = useState({});
+  const [verifyingBookingId, setVerifyingBookingId] = useState(null);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.id && refreshBookings) {
+      refreshBookings();
+    }
+  }, [isAuthenticated, user?.id, refreshBookings]);
 
   const isSuperAdmin = Boolean(isSupabaseConfigured && isAuthenticated && user?.role === "admin");
   const myListings = isSuperAdmin
@@ -63,6 +76,111 @@ export default function GiveToRentDashboard() {
   const [blockedListingId, setBlockedListingId] = useState(myListings[0]?.id || "");
   const [availabilityMessage, setAvailabilityMessage] = useState("");
   const [actionError, setActionError] = useState("");
+
+  const handleVerifyGatePin = async (bookingId) => {
+    const rawPin = (pinInputs[bookingId] || "").trim();
+    if (!/^\d{4}$/.test(rawPin)) {
+      setPinErrors((prev) => ({ ...prev, [bookingId]: "Invalid Gate PIN" }));
+      return;
+    }
+
+    setVerifyingBookingId(bookingId);
+    setPinErrors((prev) => ({ ...prev, [bookingId]: "" }));
+
+    try {
+      await verifyBookingGatePin(bookingId, rawPin);
+      setPinInputs((prev) => ({ ...prev, [bookingId]: "" }));
+    } catch (err) {
+      setPinErrors((prev) => ({
+        ...prev,
+        [bookingId]: err?.message || "Invalid Gate PIN"
+      }));
+    } finally {
+      setVerifyingBookingId(null);
+    }
+  };
+
+  const renderGateCheckInControl = (b) => {
+    if (b.status === "checked_in") {
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
+            <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Verified • Driver Checked In</span>
+          </span>
+        </div>
+      );
+    }
+
+    if (b.status !== "confirmed") {
+      return (
+        <span className="text-xs text-slate-400 capitalize">
+          {b.status === "cancelled" ? "Cancelled" : "Completed"}
+        </span>
+      );
+    }
+
+    const currentPin = pinInputs[b.id] || "";
+    const currentError = pinErrors[b.id] || "";
+    const isVerifying = verifyingBookingId === b.id;
+    const needsGateCollection =
+      b.paymentMethod === "pay_at_location" && b.paymentStatus !== "paid";
+
+    return (
+      <div className="space-y-1.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleVerifyGatePin(b.id);
+          }}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            autoComplete="off"
+            placeholder="4-digit PIN"
+            value={currentPin}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+              setPinInputs((prev) => ({ ...prev, [b.id]: digits }));
+              if (currentError) {
+                setPinErrors((prev) => ({ ...prev, [b.id]: "" }));
+              }
+            }}
+            aria-label={`Enter 4-digit Gate PIN for booking ${b.id}`}
+            className={`w-28 px-2.5 py-1.5 bg-white border rounded-md text-xs font-mono text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+              currentError
+                ? "border-rose-300 focus:ring-rose-200"
+                : "border-[#E2E8F0] focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+            }`}
+          />
+
+          <button
+            type="submit"
+            disabled={isVerifying}
+            className="px-3 py-1.5 rounded-md bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap"
+          >
+            {isVerifying ? "Verifying..." : "Verify & Check In"}
+          </button>
+
+          {needsGateCollection && (
+            <span className="px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium tabular-nums whitespace-nowrap">
+              Collect ₹{formatInr(b.totalAmount)} at gate
+            </span>
+          )}
+        </form>
+
+        {currentError && (
+          <p className="text-[11px] font-medium text-rose-700" role="alert">
+            {currentError}
+          </p>
+        )}
+      </div>
+    );
+  };
 
   if (!isAuthenticated || !user) {
     return (
@@ -283,27 +401,35 @@ export default function GiveToRentDashboard() {
                     <p className="text-xs text-slate-500 mt-1">Driver bookings for your spaces will appear here.</p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-200">
+                  <div className="space-y-3 pt-4">
                     {myBookings.slice(0, 4).map((b) => (
                       <div
                         key={b.id}
-                        className="py-3.5 flex items-center justify-between gap-3 text-xs"
+                        className="p-4 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-3 text-xs"
                       >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <strong className="text-slate-900 font-medium">{b.listingTitle}</strong>
-                            <span className="font-mono text-[11px] text-slate-400">({b.id})</span>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <strong className="text-[#0F172A] font-medium">{b.listingTitle}</strong>
+                              <span className="font-mono text-[11px] text-slate-400">({b.id})</span>
+                            </div>
+                            <p className="text-slate-500 mt-0.5 tabular-nums">
+                              {b.date} · {b.startTime} – {b.endTime} · {b.licensePlate || b.vehicleNumber}
+                            </p>
                           </div>
-                          <p className="text-slate-500 mt-0.5 tabular-nums">
-                            {b.date} · {b.startTime} – {b.endTime} · {b.vehicleNumber}
-                          </p>
+
+                          <div className="text-right">
+                            <span className="font-semibold text-emerald-700 text-sm tabular-nums">
+                              +₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
+                            </span>
+                            <p className="text-[11px] text-slate-500">
+                              {b.paymentStatus === "paid" ? "Paid" : "Pending at Gate"}
+                            </p>
+                          </div>
                         </div>
 
-                        <div className="text-right">
-                          <span className="font-semibold text-emerald-700 text-sm tabular-nums">
-                            +₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
-                          </span>
-                          <p className="text-[11px] text-slate-500">Payout</p>
+                        <div className="pt-2.5 border-t border-[#E2E8F0]">
+                          {renderGateCheckInControl(b)}
                         </div>
                       </div>
                     ))}
@@ -564,60 +690,75 @@ export default function GiveToRentDashboard() {
           </div>
         )}
 
-        {/* TAB 4: RESERVATIONS */}
+        {/* TAB 4: INCOMING RESERVATIONS */}
         {activeTab === "bookings" && (
-          <div className="bg-white rounded-xl p-6 border border-slate-200 space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Driver Reservations ({myBookings.length})
+          <div className="bg-white rounded-xl p-6 border border-[#E2E8F0] space-y-4">
+            <h2 className="text-lg font-semibold text-[#0F172A]">
+              Incoming Reservations ({myBookings.length})
             </h2>
 
             {myBookings.length === 0 ? (
               <div className="py-10 text-center">
                 <Clock className="w-8 h-8 text-slate-300 mx-auto mb-2" strokeWidth={1.75} />
-                <p className="text-sm font-medium text-slate-900">No reservations yet</p>
+                <p className="text-sm font-medium text-[#0F172A]">No reservations yet</p>
                 <p className="text-xs text-slate-500 mt-1">
-                  Confirmed bookings, vehicle plates, and gate PINs will appear here.
+                  Confirmed bookings, vehicle plates, and gate PIN check-in controls will appear here.
                 </p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 text-xs">
-                      <th className="pb-3 font-medium">Booking ID</th>
-                      <th className="pb-3 font-medium">Space</th>
-                      <th className="pb-3 font-medium">Date &amp; Time</th>
-                      <th className="pb-3 font-medium">Vehicle</th>
-                      <th className="pb-3 font-medium">Gate PIN</th>
-                      <th className="pb-3 font-medium">Payout</th>
-                      <th className="pb-3 font-medium">Status</th>
+                    <tr className="border-b border-[#E2E8F0] text-slate-500 text-xs">
+                      <th className="pb-3 font-medium pr-3">Booking ID</th>
+                      <th className="pb-3 font-medium pr-3">Space</th>
+                      <th className="pb-3 font-medium pr-3">Date &amp; Time</th>
+                      <th className="pb-3 font-medium pr-3">Vehicle</th>
+                      <th className="pb-3 font-medium pr-3">Payout</th>
+                      <th className="pb-3 font-medium pr-3">Status</th>
+                      <th className="pb-3 font-medium">Gate Check-In</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-[#E2E8F0]">
                     {myBookings.map((b) => (
-                      <tr key={b.id} className="hover:bg-slate-50 transition-colors duration-150">
-                        <td className="py-3 font-mono font-medium text-blue-700">{b.id}</td>
-                        <td className="py-3 font-medium text-slate-900">{b.listingTitle}</td>
-                        <td className="py-3 text-slate-600 tabular-nums">
+                      <tr key={b.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 align-top">
+                        <td className="py-3.5 pr-3 font-mono font-medium text-[#1D4ED8]">{b.id}</td>
+                        <td className="py-3.5 pr-3 font-medium text-[#0F172A]">{b.listingTitle}</td>
+                        <td className="py-3.5 pr-3 text-slate-600 tabular-nums whitespace-nowrap">
                           {b.date} · {b.startTime} – {b.endTime}
                         </td>
-                        <td className="py-3 font-mono font-medium text-slate-700">{b.vehicleNumber}</td>
-                        <td className="py-3 font-mono font-semibold text-emerald-700">{b.pinCode}</td>
-                        <td className="py-3 font-semibold text-emerald-700 tabular-nums">
-                          ₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
+                        <td className="py-3.5 pr-3 font-mono font-medium text-slate-700 whitespace-nowrap">
+                          {b.licensePlate || b.vehicleNumber}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3.5 pr-3 font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                          ₹{b.ownerEarnings || Math.round(b.totalAmount * 0.88)}
+                          {b.paymentStatus === "paid" && (
+                            <span className="block text-[10px] font-medium text-emerald-700">Paid</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 pr-3 whitespace-nowrap">
                           <span
-                            className={`px-2 py-0.5 rounded-md text-xs font-medium capitalize ${
-                              b.status === "confirmed"
+                            className={`px-2 py-0.5 rounded-md text-xs font-medium ${
+                              b.status === "checked_in"
                                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : b.status === "confirmed"
+                                ? "bg-blue-50 text-[#1D4ED8] border border-blue-200"
                                 : b.status === "completed"
-                                ? "bg-slate-100 text-slate-600 border border-slate-200"
+                                ? "bg-slate-100 text-slate-600 border border-[#E2E8F0]"
                                 : "bg-rose-50 text-rose-700 border border-rose-200"
                             }`}
                           >
-                            {b.status}
+                            {b.status === "checked_in"
+                              ? "Checked In"
+                              : b.status === "confirmed"
+                              ? "Confirmed"
+                              : b.status === "completed"
+                              ? "Completed"
+                              : "Cancelled"}
                           </span>
+                        </td>
+                        <td className="py-3.5 min-w-[260px]">
+                          {renderGateCheckInControl(b)}
                         </td>
                       </tr>
                     ))}

@@ -264,7 +264,9 @@ function normalizeListingRecord(row) {
   };
 }
 
-function normalizeBookingRecord(row) {
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeBookingRecord(row, { maskPin = false } = {}) {
   if (!row) return null;
   const startTime = row.start_time ?? row.startTime ?? "10:00";
   const durationHours = Number(row.duration_hours ?? row.durationHours ?? 1);
@@ -293,9 +295,9 @@ function normalizeBookingRecord(row) {
     row.payment_status ??
     row.paymentStatus ??
     (paymentMethod === "upi" ? "pending_verification" : "pending_at_gate");
-  const resolvedGatePin = String(
-    row.gate_pin ?? row.gatePin ?? row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id)
-  );
+  const resolvedGatePin = maskPin
+    ? null
+    : String(row.gate_pin ?? row.gatePin ?? row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id));
   const resolvedPlate = sanitizeVehiclePlate(
     row.license_plate ?? row.licensePlate ?? row.vehicle_number ?? row.vehicleNumber ?? ""
   );
@@ -342,6 +344,7 @@ function normalizeBookingRecord(row) {
       row.qr_code ??
       row.qrCode ??
       `PKT-${String(row.id || "VERIFIED").slice(0, 8).toUpperCase()}-VERIFIED`,
+    checkedInAt: row.checked_in_at ?? row.checkedInAt ?? null,
     bookingCreatedAt: row.created_at ?? row.bookingCreatedAt ?? null
   };
 }
@@ -635,7 +638,7 @@ export const supabaseDataService = {
   },
 
   /**
-   * Fetch bookings belonging to the authenticated user
+   * Fetch bookings belonging to the authenticated user (driver reservations + incoming host bookings with PIN omitted)
    */
   async fetchBookings(userIdOverride = null) {
     if (!isSupabaseConfigured) return null;
@@ -644,16 +647,59 @@ export const supabaseDataService = {
       const targetUserId = userIdOverride || session?.user?.id;
       if (!targetUserId) return null;
 
-      const { data, error } = await supabase
-        .from("bookings")
-        .select("*")
-        .eq("user_id", targetUserId)
-        .order("created_at", { ascending: false });
+      const [driverRes, hostRpcRes] = await Promise.all([
+        supabase
+          .from("bookings")
+          .select("*")
+          .eq("user_id", targetUserId)
+          .order("created_at", { ascending: false }),
+        supabase.rpc("get_host_bookings")
+      ]);
 
-      if (error) {
+      let hostRows = [];
+      if (!hostRpcRes.error && Array.isArray(hostRpcRes.data)) {
+        hostRows = hostRpcRes.data;
+      } else if (
+        hostRpcRes.error &&
+        (hostRpcRes.error.code === "PGRST202" ||
+          hostRpcRes.error.code === "42883" ||
+          /Could not find the function/i.test(hostRpcRes.error.message || ""))
+      ) {
+        const legacyHostRes = await supabase
+          .from("bookings")
+          .select(
+            "id, user_id, listing_id, spot_id, spot_name, spot_title, spot_address, rental_mode, rental_plan, booking_date, start_time, end_time, duration_hours, total_amount, status, payment_method, payment_status, transaction_id, vehicle_type, vehicle_number, license_plate, checked_in_at, created_at"
+          )
+          .neq("user_id", targetUserId)
+          .order("created_at", { ascending: false });
+
+        if (!legacyHostRes.error && Array.isArray(legacyHostRes.data)) {
+          hostRows = legacyHostRes.data;
+        }
+      }
+
+      if (driverRes.error && hostRows.length === 0) {
         return null;
       }
-      return Array.isArray(data) ? data.map(normalizeBookingRecord).filter(Boolean) : null;
+
+      const mergedMap = new Map();
+      if (Array.isArray(driverRes.data)) {
+        driverRes.data.forEach((row) => {
+          const norm = normalizeBookingRecord(row, { maskPin: false });
+          if (norm?.id) mergedMap.set(norm.id, norm);
+        });
+      }
+      hostRows.forEach((row) => {
+        const existing = mergedMap.get(row.id);
+        if (!existing) {
+          const norm = normalizeBookingRecord(row, { maskPin: row.user_id !== targetUserId });
+          if (norm?.id) mergedMap.set(norm.id, norm);
+        }
+      });
+
+      return Array.from(mergedMap.values()).sort((a, b) =>
+        String(b.bookingCreatedAt || "").localeCompare(String(a.bookingCreatedAt || ""))
+      );
     } catch {
       return null;
     }
@@ -865,6 +911,97 @@ export const supabaseDataService = {
 
     if (error) throw new Error(error.message);
     return normalizeBookingRecord(data);
+  },
+
+  /**
+   * Host Gate PIN / OTP verification (uses SECURITY DEFINER verify_booking_pin RPC first so raw PINs stay server-side)
+   */
+  async verifyBookingGatePin(bookingId, enteredPin) {
+    if (!isSupabaseConfigured) return null;
+    await requireActiveSupabaseUser();
+
+    const cleanPin = sanitizeText(String(enteredPin || ""), { maxLength: 8 }).trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      throw new Error("Invalid Gate PIN");
+    }
+
+    if (UUID_REGEX.test(String(bookingId || ""))) {
+      const rpcRes = await supabase.rpc("verify_booking_pin", {
+        p_booking_id: bookingId,
+        p_pin: cleanPin
+      });
+
+      if (!rpcRes.error && rpcRes.data) {
+        if (!rpcRes.data.verified) {
+          throw new Error(rpcRes.data.message || "Invalid Gate PIN");
+        }
+        return {
+          verified: true,
+          booking: normalizeBookingRecord(rpcRes.data.booking, { maskPin: true })
+        };
+      }
+
+      if (
+        rpcRes.error &&
+        rpcRes.error.code !== "PGRST202" &&
+        rpcRes.error.code !== "42883" &&
+        !/Could not find the function/i.test(rpcRes.error.message || "")
+      ) {
+        throw new Error(rpcRes.error.message || "Unable to verify Gate PIN.");
+      }
+    }
+
+    // Fallback path when verify_booking_pin RPC has not yet been applied
+    const { data: row, error: fetchErr } = await supabase
+      .from("bookings")
+      .select("*")
+      .eq("id", bookingId)
+      .maybeSingle();
+
+    if (fetchErr || !row) {
+      throw new Error("Booking not found or access denied.");
+    }
+
+    const expectedPin = String(row.gate_pin ?? row.pin_code ?? deriveGatePinFromId(row.id)).trim();
+    if (cleanPin !== expectedPin) {
+      throw new Error("Invalid Gate PIN");
+    }
+
+    const nowIso = new Date().toISOString();
+    const shouldMarkPaid = row.payment_method === "pay_at_location" && row.payment_status !== "paid";
+    const updateFields = {
+      status: "checked_in",
+      checked_in_at: nowIso,
+      ...(shouldMarkPaid ? { payment_status: "paid" } : {})
+    };
+
+    let { data: updated, error: updateErr } = await supabase
+      .from("bookings")
+      .update(updateFields)
+      .eq("id", bookingId)
+      .select()
+      .single();
+
+    if (updateErr && (updateErr.code === "PGRST204" || updateErr.code === "42703" || /checked_in_at/i.test(updateErr.message || ""))) {
+      const { checked_in_at, ...retryFields } = updateFields;
+      const retryRes = await supabase
+        .from("bookings")
+        .update(retryFields)
+        .eq("id", bookingId)
+        .select()
+        .single();
+      updated = retryRes.data;
+      updateErr = retryRes.error;
+    }
+
+    if (updateErr) {
+      throw new Error(updateErr.message || "Unable to complete check-in.");
+    }
+
+    return {
+      verified: true,
+      booking: normalizeBookingRecord(updated, { maskPin: true })
+    };
   },
 
   /**

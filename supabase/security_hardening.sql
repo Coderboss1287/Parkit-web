@@ -256,6 +256,9 @@ alter table public.bookings add column if not exists rental_amount numeric;
 alter table public.bookings add column if not exists platform_fee numeric default 0;
 alter table public.bookings add column if not exists gst_amount numeric default 0;
 alter table public.bookings add column if not exists owner_earnings numeric default 0;
+alter table public.bookings add column if not exists checked_in_at timestamptz;
+alter table public.bookings add column if not exists checked_in_by uuid references auth.users(id) on delete set null;
+alter table public.bookings add column if not exists pin_attempts integer not null default 0;
 
 create index if not exists idx_bookings_spot_date
   on public.bookings ((coalesce(spot_id, listing_id)), booking_date)
@@ -263,19 +266,15 @@ create index if not exists idx_bookings_spot_date
 
 alter table public.bookings enable row level security;
 
+-- Strictly limit direct bookings SELECT (including raw gate_pin) to the booking driver or admin.
+-- Hosts retrieve incoming reservations via get_host_bookings(), which omits gate_pin.
 drop policy if exists "Users can view own bookings" on public.bookings;
 drop policy if exists "Users and listing hosts view relevant bookings" on public.bookings;
-create policy "Users and listing hosts view relevant bookings"
+create policy "Users view own bookings or admin"
   on public.bookings
   for select
   using (
     auth.uid() = user_id
-    or exists (
-      select 1
-      from public.listings l
-      where l.id::text = coalesce(public.bookings.spot_id, public.bookings.listing_id)
-        and coalesce(l.host_id, l.user_id) = auth.uid()
-    )
     or public.is_admin()
   );
 
@@ -520,5 +519,209 @@ $$;
 
 revoke all on function public.create_atomic_booking(text, text, text, text, text, text, text, numeric, text, text, text, numeric) from public;
 grant execute on function public.create_atomic_booking(text, text, text, text, text, text, text, numeric, text, text, text, numeric) to authenticated;
+
+-- Host booking view RPC: returns reservations for listings owned by auth.uid() WITHOUT exposing raw gate_pin
+create or replace function public.get_host_bookings()
+returns table (
+  id uuid,
+  user_id uuid,
+  listing_id text,
+  spot_id text,
+  spot_name text,
+  spot_title text,
+  spot_address text,
+  rental_mode text,
+  rental_plan text,
+  booking_date text,
+  start_time text,
+  end_time text,
+  duration_hours numeric,
+  hourly_rate numeric,
+  rental_amount numeric,
+  platform_fee numeric,
+  gst_amount numeric,
+  owner_earnings numeric,
+  total_amount numeric,
+  status text,
+  payment_method text,
+  payment_status text,
+  transaction_id text,
+  vehicle_type text,
+  vehicle_number text,
+  license_plate text,
+  checked_in_at timestamptz,
+  created_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_caller_id uuid;
+begin
+  v_caller_id := auth.uid();
+  if v_caller_id is null then
+    return;
+  end if;
+
+  return query
+  select
+    b.id,
+    b.user_id,
+    b.listing_id,
+    b.spot_id,
+    b.spot_name,
+    b.spot_title,
+    b.spot_address,
+    b.rental_mode,
+    b.rental_plan,
+    b.booking_date,
+    b.start_time,
+    b.end_time,
+    b.duration_hours,
+    b.hourly_rate,
+    b.rental_amount,
+    b.platform_fee,
+    b.gst_amount,
+    b.owner_earnings,
+    b.total_amount,
+    b.status,
+    b.payment_method,
+    b.payment_status,
+    b.transaction_id,
+    b.vehicle_type,
+    b.vehicle_number,
+    b.license_plate,
+    b.checked_in_at,
+    b.created_at
+  from public.bookings b
+  where public.is_admin()
+     or exists (
+       select 1
+       from public.listings l
+       where l.id::text = coalesce(b.spot_id, b.listing_id)
+         and coalesce(l.host_id, l.user_id) = v_caller_id
+     )
+  order by b.created_at desc;
+end;
+$$;
+
+revoke all on function public.get_host_bookings() from public;
+grant execute on function public.get_host_bookings() to authenticated;
+
+-- Host Gate PIN / OTP Check-In verification RPC (never reveals raw gate_pin to the host)
+create or replace function public.verify_booking_pin(
+  p_booking_id uuid,
+  p_pin text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller_id uuid;
+  v_pin text;
+  v_booking public.bookings;
+  v_updated public.bookings;
+  v_is_host boolean := false;
+  v_new_payment_status text;
+begin
+  v_caller_id := auth.uid();
+  if v_caller_id is null then
+    raise exception 'Authentication required.'
+      using errcode = '42501';
+  end if;
+
+  v_pin := trim(coalesce(p_pin, ''));
+  if v_pin !~ '^\d{4}$' then
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'Invalid Gate PIN'
+    );
+  end if;
+
+  select *
+  into v_booking
+  from public.bookings
+  where id = p_booking_id
+  for update;
+
+  if not found then
+    raise exception 'Booking not found.'
+      using errcode = 'P0002';
+  end if;
+
+  select exists (
+    select 1
+    from public.listings l
+    where l.id::text = coalesce(v_booking.spot_id, v_booking.listing_id)
+      and coalesce(l.host_id, l.user_id) = v_caller_id
+  ) into v_is_host;
+
+  if not v_is_host and not public.is_admin() then
+    raise exception 'Unauthorized: Only the space host can check in this booking.'
+      using errcode = '42501';
+  end if;
+
+  if coalesce(v_booking.status, '') = 'cancelled' then
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'Cannot check in a cancelled booking'
+    );
+  end if;
+
+  if coalesce(v_booking.status, '') = 'checked_in' then
+    return jsonb_build_object(
+      'verified', true,
+      'message', 'Verified • Driver Checked In',
+      'booking', to_jsonb(v_booking) - 'gate_pin'
+    );
+  end if;
+
+  if coalesce(v_booking.pin_attempts, 0) >= 10 then
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'Too many invalid PIN attempts. Please contact support.'
+    );
+  end if;
+
+  if v_pin is distinct from trim(coalesce(v_booking.gate_pin, '')) then
+    update public.bookings
+    set pin_attempts = coalesce(pin_attempts, 0) + 1
+    where id = p_booking_id;
+
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'Invalid Gate PIN'
+    );
+  end if;
+
+  v_new_payment_status := case
+    when coalesce(v_booking.payment_method, 'pay_at_location') = 'pay_at_location'
+         and coalesce(v_booking.payment_status, '') != 'paid'
+      then 'paid'
+    else v_booking.payment_status
+  end;
+
+  update public.bookings
+  set status = 'checked_in',
+      checked_in_at = now(),
+      checked_in_by = v_caller_id,
+      payment_status = v_new_payment_status
+  where id = p_booking_id
+  returning * into v_updated;
+
+  return jsonb_build_object(
+    'verified', true,
+    'message', 'Verified • Driver Checked In',
+    'booking', to_jsonb(v_updated) - 'gate_pin'
+  );
+end;
+$$;
+
+revoke all on function public.verify_booking_pin(uuid, text) from public;
+grant execute on function public.verify_booking_pin(uuid, text) to authenticated;
 
 notify pgrst, 'reload schema';
