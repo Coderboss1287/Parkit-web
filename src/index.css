@@ -56,6 +56,10 @@
   filter: contrast(1.06) brightness(1.01) saturate(1.25) hue-rotate(-8deg);
 }
 
+.leaflet-container.measuring-mode {
+  cursor: crosshair !important;
+}
+
 .leaflet-bottom.leaflet-right {
   display: flex;
   flex-direction: column-reverse;

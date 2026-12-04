@@ -12,7 +12,12 @@ import {
   Footprints,
   LocateFixed,
   Bookmark,
-  Info
+  Info,
+  Layers,
+  TrainFront,
+  Mountain,
+  Ruler,
+  Check
 } from "lucide-react";
 import atlasMaps, { ATLAS_MAP_STYLES } from "../services/atlasMapsClient";
 import { buildGoogleMapsNavigateUrl } from "../services/officialParkingService";
@@ -23,12 +28,54 @@ import {
   enforceActionCooldown
 } from "../utils/security";
 
+const POI_CATEGORY_CONFIG = {
+  ev_charging_stations: {
+    label: "EV Charging",
+    nounPlural: "EV stations",
+    fallbackName: "EV Charging Station",
+    color: "#059669",
+    ring: "#10B981",
+    svg: `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white fill-current" aria-hidden="true"><path d="M13 2L4.5 13.5h6L9.5 22l10-12.5h-6.2L13 2z"/></svg>`
+  },
+  fuel_stations: {
+    label: "Petrol Pump",
+    nounPlural: "petrol pumps",
+    fallbackName: "Petrol Pump",
+    color: "#0284C7",
+    ring: "#1E40AF",
+    svg: `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 11h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0v-7l-3-3"/><path d="M2 22h14"/><path d="M6 7h6v4H6z"/></svg>`
+  },
+  transit_stations: {
+    label: "Transit Station",
+    nounPlural: "transit stations",
+    fallbackName: "Transit Station",
+    color: "#1E3A8A",
+    ring: "#1D4ED8",
+    svg: `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><circle cx="8.5" cy="15.5" r=".75"/><circle cx="15.5" cy="15.5" r=".75"/></svg>`
+  }
+};
+
 function formatMetricDistance(distanceKm) {
   const numKm = Number(distanceKm);
   if (!Number.isFinite(numKm) || numKm < 0) return "Nearby";
   const meters = Math.round(numKm * 1000);
   if (meters < 1000) return `${meters} m`;
   return `${numKm.toFixed(1)} km`;
+}
+
+function calculateMeasureDistanceKm(points) {
+  if (!Array.isArray(points) || points.length < 2) return 0;
+  let totalKm = 0;
+  for (let i = 1; i < points.length; i++) {
+    const seg = atlasMaps.calculateHaversine(
+      points[i - 1].lat,
+      points[i - 1].lng,
+      points[i].lat,
+      points[i].lng
+    );
+    totalKm += Number(seg?.distanceKm || 0);
+  }
+  return Number(totalKm.toFixed(3));
 }
 
 export default function InteractiveMap({
@@ -53,19 +100,28 @@ export default function InteractiveMap({
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
-  const tileOverlayRef = useRef(null);
+  const tileOverlaysRef = useRef([]);
   const markersLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
+  const measureLayerRef = useRef(null);
   const poiLayerRef = useRef(null);
   const routeCacheRef = useRef(new Map());
   const poiAbortRef = useRef(null);
   const lastPoiCenterRef = useRef(null);
   const nearbyPoiTypeRef = useRef(null);
   const runPoiScanRef = useRef(null);
+  const isMeasuringRef = useRef(false);
+  const layersCloseTimerRef = useRef(null);
 
   // Map state
   const [currentStyle, setCurrentStyle] = useState("streets");
+  const [showLabels, setShowLabels] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [layersPinned, setLayersPinned] = useState(false);
+  const [showSelectionRoute, setShowSelectionRoute] = useState(true);
+  const [isMeasuring, setIsMeasuring] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState([]);
   const [selectionRoute, setSelectionRoute] = useState(null);
   const [internalRoute, setInternalRoute] = useState(null);
   const [routeProfile, setRouteProfile] = useState("driving");
@@ -75,14 +131,16 @@ export default function InteractiveMap({
   const [clickedAddress, setClickedAddress] = useState(null);
 
   nearbyPoiTypeRef.current = nearbyPoiType;
+  isMeasuringRef.current = isMeasuring;
   const activeRoute = externalRoute || internalRoute;
+  const measuredDistanceKm = calculateMeasureDistanceKm(measurePoints);
 
-  const attachBaseLayers = (map, styleKey) => {
+  const attachBaseLayers = (map, styleKey, labelsEnabled = showLabels) => {
     const styleObj = ATLAS_MAP_STYLES[styleKey] || ATLAS_MAP_STYLES.streets;
 
-    if (tileOverlayRef.current) {
-      tileOverlayRef.current.remove();
-      tileOverlayRef.current = null;
+    if (Array.isArray(tileOverlaysRef.current)) {
+      tileOverlaysRef.current.forEach((ov) => ov?.remove?.());
+      tileOverlaysRef.current = [];
     }
     if (tileLayerRef.current) {
       tileLayerRef.current.remove();
@@ -101,13 +159,21 @@ export default function InteractiveMap({
 
     tileLayerRef.current = L.tileLayer(styleObj.url, baseOpts).addTo(map);
 
-    // Hybrid reference labels (Light Gray Reference in Streets mode, Satellite boundaries, Dark road network)
-    if (styleObj.overlayUrl) {
-      tileOverlayRef.current = L.tileLayer(styleObj.overlayUrl, {
-        maxNativeZoom: styleObj.maxNativeZoom || 19,
-        maxZoom: styleObj.maxZoom || 20,
-        zIndex: 2
-      }).addTo(map);
+    // Hybrid reference overlays (toggled cleanly by the Layers Drawer Labels checkbox)
+    const overlayList = Array.isArray(styleObj.overlayUrls)
+      ? styleObj.overlayUrls
+      : styleObj.overlayUrl
+      ? [styleObj.overlayUrl]
+      : [];
+
+    if (labelsEnabled && overlayList.length > 0) {
+      tileOverlaysRef.current = overlayList.map((ovUrl, idx) =>
+        L.tileLayer(ovUrl, {
+          maxNativeZoom: styleObj.maxNativeZoom || 19,
+          maxZoom: styleObj.maxZoom || 20,
+          zIndex: 2 + idx
+        }).addTo(map)
+      );
     }
 
     map.getContainer().classList.toggle("mode-streets", styleObj.id === "streets");
@@ -132,7 +198,7 @@ export default function InteractiveMap({
       attributionControl: false
     });
 
-    attachBaseLayers(map, currentStyle);
+    attachBaseLayers(map, currentStyle, showLabels);
 
     // Flat architectural zoom controls + clean attribution
     L.control.zoom({ position: "bottomright" }).addTo(map);
@@ -140,16 +206,23 @@ export default function InteractiveMap({
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
+    measureLayerRef.current = L.layerGroup().addTo(map);
     poiLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
 
     // Invalidate size after layout render to eliminate grey borders/gaps
     setTimeout(() => map.invalidateSize(), 150);
 
-    // Click on map -> Reverse Geocode via OpenStreetMap
+    // Click on map -> Add Measure point when measuring, else Reverse Geocode
     map.on("click", async (e) => {
       const { lat, lng } = e.latlng;
       if (!isValidCoordinate(lat, lng)) return;
+
+      if (isMeasuringRef.current) {
+        setMeasurePoints((prev) => [...prev, { lat: Number(lat), lng: Number(lng) }]);
+        return;
+      }
+
       try {
         enforceActionCooldown("map_reverse_geocode", 700);
       } catch {
@@ -190,18 +263,27 @@ export default function InteractiveMap({
 
     return () => {
       poiAbortRef.current?.abort();
+      if (layersCloseTimerRef.current) clearTimeout(layersCloseTimerRef.current);
       map.remove();
       mapInstanceRef.current = null;
       tileLayerRef.current = null;
-      tileOverlayRef.current = null;
+      tileOverlaysRef.current = [];
     };
   }, []);
 
-  // Tile layer switcher across Streets, Terrain, Satellite (+ labels), and Dark (+ reference)
+  // Tile layer switcher across Streets (Default), Terrain, Satellite, and Dark
   const handleStyleChange = (styleKey) => {
     setCurrentStyle(styleKey);
     if (mapInstanceRef.current) {
-      attachBaseLayers(mapInstanceRef.current, styleKey);
+      attachBaseLayers(mapInstanceRef.current, styleKey, showLabels);
+    }
+  };
+
+  const handleToggleLabels = (nextShowLabels) => {
+    const next = Boolean(nextShowLabels);
+    setShowLabels(next);
+    if (mapInstanceRef.current) {
+      attachBaseLayers(mapInstanceRef.current, currentStyle, next);
     }
   };
 
@@ -476,7 +558,7 @@ export default function InteractiveMap({
       return;
     }
 
-    if (selectionRoute && selectionRoute.leafletCoords && selectionRoute.leafletCoords.length > 0) {
+    if (selectionRoute && showSelectionRoute && selectionRoute.leafletCoords && selectionRoute.leafletCoords.length > 0) {
       const coords = selectionRoute.leafletCoords;
       drawCasedRoute(coords, false);
 
@@ -494,7 +576,44 @@ export default function InteractiveMap({
         }).addTo(routeLayerRef.current);
       });
     }
-  }, [activeRoute, selectionRoute]);
+  }, [activeRoute, selectionRoute, showSelectionRoute]);
+
+  // Interactive Measure Distance Ruler Layer
+  useEffect(() => {
+    if (!mapInstanceRef.current || !measureLayerRef.current) return;
+    measureLayerRef.current.clearLayers();
+
+    if (!Array.isArray(measurePoints) || measurePoints.length === 0) return;
+
+    const coords = measurePoints.map((pt) => [pt.lat, pt.lng]);
+    if (coords.length >= 2) {
+      L.polyline(coords, {
+        color: "#1D4ED8",
+        weight: 3,
+        opacity: 0.9,
+        dashArray: "6, 6",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false
+      }).addTo(measureLayerRef.current);
+    }
+
+    measurePoints.forEach((pt, idx) => {
+      L.circleMarker([pt.lat, pt.lng], {
+        radius: 5,
+        color: "#1D4ED8",
+        weight: 2.5,
+        fillColor: "#FFFFFF",
+        fillOpacity: 1,
+        interactive: false
+      })
+        .bindTooltip(idx === 0 ? "Start" : idx === measurePoints.length - 1 ? formatMetricDistance(measuredDistanceKm) : `Pt ${idx + 1}`, {
+          direction: "top",
+          offset: [0, -6]
+        })
+        .addTo(measureLayerRef.current);
+    });
+  }, [measurePoints, measuredDistanceKm]);
 
   // Calculate Route handler
   const handleCalculateRoute = async (targetListing, profile = routeProfile) => {
@@ -566,13 +685,12 @@ export default function InteractiveMap({
     const controller = new AbortController();
     poiAbortRef.current = controller;
 
-    const isEv = category === "ev_charging_stations";
-    const nounPlural = isEv ? "EV stations" : "petrol pumps";
+    const cfg = POI_CATEGORY_CONFIG[category] || POI_CATEGORY_CONFIG.ev_charging_stations;
 
     setPoiStatus({
       tone: "loading",
       category,
-      text: `Loading nearby ${nounPlural}...`
+      text: `Loading nearby ${cfg.nounPlural}...`
     });
 
     try {
@@ -589,27 +707,21 @@ export default function InteractiveMap({
       places.forEach((p) => {
         if (!isValidCoordinate(p?.latitude, p?.longitude)) return;
 
-        const safeName = escapeHtml(p.name || (isEv ? "EV Charging Station" : "Petrol Pump"));
-        const rawOperator = p.operator || p.brand || p.tags?.operator || p.tags?.brand || "";
+        const safeName = escapeHtml(p.name || cfg.fallbackName);
+        const rawOperator = p.operator || p.brand || p.tags?.operator || p.tags?.brand || p.tags?.network || "";
         const safeOperator = rawOperator ? escapeHtml(rawOperator) : "";
         const safeAddress = p.address ? escapeHtml(p.address) : "";
         const safePower = p.power ? escapeHtml(p.power) : "";
         const safeDistance = escapeHtml(formatMetricDistance(p.distance_km));
         const safeNavUrl = escapeHtml(buildGoogleMapsNavigateUrl(p.latitude, p.longitude));
 
-        const badgeColor = isEv ? "#059669" : "#0284C7";
-        const badgeLabel = isEv ? "EV Charging" : "Petrol Pump";
-        const pinGlyphSvg = isEv
-          ? `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white fill-current" aria-hidden="true"><path d="M13 2L4.5 13.5h6L9.5 22l10-12.5h-6.2L13 2z"/></svg>`
-          : `<svg viewBox="0 0 24 24" class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 11h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0v-7l-3-3"/><path d="M2 22h14"/><path d="M6 7h6v4H6z"/></svg>`;
-
         const iconHtml = `
           <div
             class="w-8 h-8 rounded-full shadow-sm border-2 border-white flex items-center justify-center transition-transform duration-150 hover:scale-110"
-            style="background-color:${badgeColor};box-shadow:0 0 0 1px ${isEv ? "#10B981" : "#1E40AF"};"
+            style="background-color:${cfg.color};box-shadow:0 0 0 1px ${cfg.ring};"
             title="${safeName}"
           >
-            ${pinGlyphSvg}
+            ${cfg.svg}
           </div>
         `;
         const icon = L.divIcon({
@@ -622,7 +734,7 @@ export default function InteractiveMap({
         const popupHtml = `
           <div class="min-w-[210px] max-w-[260px] p-0.5 font-sans text-slate-900">
             <div class="flex items-center justify-between gap-2 mb-1">
-              <span style="background:${badgeColor};" class="text-[10px] font-semibold text-white px-2 py-0.5 rounded-full">${badgeLabel}</span>
+              <span style="background:${cfg.color};" class="text-[10px] font-semibold text-white px-2 py-0.5 rounded-full">${cfg.label}</span>
               <span class="text-[11px] font-semibold text-slate-600 tabular-nums">${safeDistance}</span>
             </div>
             <div class="text-xs font-bold text-slate-900 leading-snug">${safeName}</div>
@@ -653,7 +765,7 @@ export default function InteractiveMap({
               lat: p.latitude,
               lng: p.longitude,
               text: p.address ? `${p.name} (${p.address})` : p.name,
-              source: isEv ? "EV Charging Station" : "Petrol Pump",
+              source: cfg.label,
               loading: false
             });
             marker.closePopup();
@@ -667,13 +779,13 @@ export default function InteractiveMap({
         setPoiStatus({
           tone: res.isFallback ? "fallback" : "ok",
           category,
-          text: `Showing ${places.length} ${nounPlural}${res.isFallback ? " (verified local directory)" : " nearby"}`
+          text: `Showing ${places.length} ${cfg.nounPlural}${res.isFallback ? " (verified local directory)" : " nearby"}`
         });
       } else {
         setPoiStatus({
           tone: "empty",
           category,
-          text: `No ${nounPlural} found within 8 km`
+          text: `No ${cfg.nounPlural} found within 8 km`
         });
       }
     } catch {
@@ -681,7 +793,7 @@ export default function InteractiveMap({
         setPoiStatus({
           tone: "empty",
           category,
-          text: `Unable to load ${nounPlural} right now`
+          text: `Unable to load ${cfg.nounPlural} right now`
         });
       }
     }
@@ -715,53 +827,145 @@ export default function InteractiveMap({
         ref={mapContainerRef}
         className={`w-full h-full min-h-[500px] flex-1 z-0 ${
           currentStyle === "streets" ? "mode-streets" : ""
-        }`}
+        } ${isMeasuring ? "measuring-mode cursor-crosshair" : ""}`}
       />
 
-      {/* Top Bar Controls: Styles, POI Scanners & GPS */}
-      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        {/* Left: Segmented Map Style Switcher & POI Tools */}
-        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
-          {/* Segmented Map Mode Switcher (Streets, Terrain, Satellite, Dark) */}
-          <div
-            role="group"
-            aria-label="Map layer"
-            className="bg-white p-0.5 rounded-lg border border-slate-200 shadow-sm inline-flex items-center text-xs font-medium"
-          >
-            {[
-              { id: "streets", label: "Streets" },
-              { id: "terrain", label: "Terrain" },
-              { id: "satellite", label: "Satellite" },
-              { id: "dark", label: "Dark" }
-            ].map((mode) => (
+      {/* Top-Left Live Status & Distance Measure Bar */}
+      {(isMeasuring || measurePoints.length > 0 || (poiStatus && !clickedAddress)) && (
+        <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-1.5 pointer-events-none">
+          {(isMeasuring || measurePoints.length > 0) && (
+            <div className="pointer-events-auto bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full px-3 py-1 shadow-sm inline-flex items-center gap-2 text-[11px] font-medium text-[#0F172A]">
+              <Ruler className="w-3.5 h-3.5 text-[#1D4ED8]" strokeWidth={2} />
+              <span className="tabular-nums">
+                {measurePoints.length === 0
+                  ? "Click map to measure distance"
+                  : `${measurePoints.length} pt${measurePoints.length > 1 ? "s" : ""} • ${formatMetricDistance(measuredDistanceKm)}`}
+              </span>
+              {measurePoints.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMeasurePoints((prev) => prev.slice(0, -1))}
+                    className="text-slate-600 hover:text-[#0F172A] px-1 cursor-pointer"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMeasurePoints([])}
+                    className="text-[#1D4ED8] hover:underline px-1 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </>
+              )}
               <button
-                key={mode.id}
                 type="button"
-                onClick={() => handleStyleChange(mode.id)}
-                className={`px-2.5 py-1 rounded-md transition-colors duration-150 cursor-pointer ${
-                  currentStyle === mode.id
-                    ? "bg-[#0F172A] text-white"
-                    : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
-                }`}
+                onClick={() => {
+                  setIsMeasuring(false);
+                  setMeasurePoints([]);
+                }}
+                className="text-slate-400 hover:text-[#0F172A] cursor-pointer ml-0.5"
+                title="Close measure tool"
+                aria-label="Close measure tool"
               >
-                {mode.label}
+                <X className="w-3.5 h-3.5" strokeWidth={2} />
               </button>
-            ))}
-          </div>
+            </div>
+          )}
+
+          {poiStatus && !clickedAddress && (
+            <div className="pointer-events-auto bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full px-3 py-1 shadow-sm inline-flex items-center gap-2 text-[11px] font-medium text-[#0F172A]">
+              <span
+                className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                  poiStatus.tone === "loading"
+                    ? "bg-[#1D4ED8] animate-pulse"
+                    : POI_CATEGORY_CONFIG[poiStatus.category]?.color === "#059669"
+                    ? "bg-[#059669]"
+                    : POI_CATEGORY_CONFIG[poiStatus.category]?.color === "#1E3A8A"
+                    ? "bg-[#1E3A8A]"
+                    : "bg-[#0284C7]"
+                }`}
+              />
+              <span>{poiStatus.text}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Clean Google-Maps-Style Top-Right Quick Category Pills, Radius & GPS */}
+      <div className="absolute top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1.5 pointer-events-none max-w-[calc(100%-1.5rem)]">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 pointer-events-auto">
+          {/* EV Stations Quick Pill */}
+          <button
+            type="button"
+            onClick={() => handleScanPoi("ev_charging_stations")}
+            aria-pressed={nearbyPoiType === "ev_charging_stations"}
+            className={`px-2.5 py-1.5 rounded-full shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
+              nearbyPoiType === "ev_charging_stations"
+                ? "bg-[#059669] text-white border-[#059669]"
+                : "bg-white/95 hover:bg-slate-50 text-slate-700 border-slate-200"
+            }`}
+            title="Show EV Charging Stations within 8 km"
+          >
+            <Zap
+              className={`w-3.5 h-3.5 ${nearbyPoiType === "ev_charging_stations" ? "text-white" : "text-[#059669]"}`}
+              strokeWidth={1.75}
+            />
+            <span>EV Stations</span>
+          </button>
+
+          {/* Petrol Pumps Quick Pill */}
+          <button
+            type="button"
+            onClick={() => handleScanPoi("fuel_stations")}
+            aria-pressed={nearbyPoiType === "fuel_stations"}
+            className={`px-2.5 py-1.5 rounded-full shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
+              nearbyPoiType === "fuel_stations"
+                ? "bg-[#0284C7] text-white border-[#0284C7]"
+                : "bg-white/95 hover:bg-slate-50 text-slate-700 border-slate-200"
+            }`}
+            title="Show Petrol Pumps within 8 km"
+          >
+            <Fuel
+              className={`w-3.5 h-3.5 ${nearbyPoiType === "fuel_stations" ? "text-white" : "text-[#0284C7]"}`}
+              strokeWidth={1.75}
+            />
+            <span>Petrol Pumps</span>
+          </button>
+
+          {/* Transit Stations Quick Pill */}
+          <button
+            type="button"
+            onClick={() => handleScanPoi("transit_stations")}
+            aria-pressed={nearbyPoiType === "transit_stations"}
+            className={`px-2.5 py-1.5 rounded-full shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
+              nearbyPoiType === "transit_stations"
+                ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
+                : "bg-white/95 hover:bg-slate-50 text-slate-700 border-slate-200"
+            }`}
+            title="Show Railway, Metro & Bus Stations within 8 km"
+          >
+            <TrainFront
+              className={`w-3.5 h-3.5 ${nearbyPoiType === "transit_stations" ? "text-white" : "text-[#1E3A8A]"}`}
+              strokeWidth={1.75}
+            />
+            <span>Transit</span>
+          </button>
 
           {/* Compact Search Radius Selector (2 km / 5 km / 10 km) */}
           {typeof onRadiusChange === "function" && (
             <div
               role="group"
               aria-label="Map search radius"
-              className="bg-white p-0.5 rounded-lg border border-slate-200 shadow-sm inline-flex items-center text-xs font-medium"
+              className="bg-white/95 p-0.5 rounded-full border border-slate-200 shadow-sm inline-flex items-center text-xs font-medium"
             >
               {[2, 5, 10].map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => onRadiusChange(r)}
-                  className={`px-2 py-1 rounded-md transition-colors duration-150 cursor-pointer tabular-nums ${
+                  className={`px-2 py-1 rounded-full transition-colors duration-150 cursor-pointer tabular-nums ${
                     Number(searchRadiusKm) === r
                       ? "bg-[#0F172A] text-white"
                       : "text-slate-600 hover:text-[#0F172A] hover:bg-slate-50"
@@ -773,72 +977,18 @@ export default function InteractiveMap({
             </div>
           )}
 
-          {/* EV Charging Scanner */}
+          {/* GPS Re-center Button */}
           <button
             type="button"
-            onClick={() => handleScanPoi("ev_charging_stations")}
-            aria-pressed={nearbyPoiType === "ev_charging_stations"}
-            className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
-              nearbyPoiType === "ev_charging_stations"
-                ? "bg-[#059669] text-white border-[#059669]"
-                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
-            }`}
-            title="Show EV Charging Stations within 8 km"
-          >
-            <Zap
-              className={`w-4 h-4 ${nearbyPoiType === "ev_charging_stations" ? "text-white" : "text-[#059669]"}`}
-              strokeWidth={1.75}
-            />
-            <span>EV Stations</span>
-          </button>
-
-          {/* Petrol Pumps Scanner */}
-          <button
-            type="button"
-            onClick={() => handleScanPoi("fuel_stations")}
-            aria-pressed={nearbyPoiType === "fuel_stations"}
-            className={`px-2.5 py-1.5 rounded-lg shadow-sm text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer border ${
-              nearbyPoiType === "fuel_stations"
-                ? "bg-[#0284C7] text-white border-[#0284C7]"
-                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
-            }`}
-            title="Show Petrol Pumps within 8 km"
-          >
-            <Fuel
-              className={`w-4 h-4 ${nearbyPoiType === "fuel_stations" ? "text-white" : "text-[#0284C7]"}`}
-              strokeWidth={1.75}
-            />
-            <span>Petrol Pumps</span>
-          </button>
-        </div>
-
-        {/* Right: GPS */}
-        <div className="flex items-center gap-1.5 pointer-events-auto">
-          <button
             onClick={onLocateUser}
-            className="p-2 bg-white hover:bg-slate-50 text-slate-700 hover:text-blue-700 rounded-lg shadow-sm border border-slate-200 transition-colors duration-150 cursor-pointer"
+            className="p-2 bg-white/95 hover:bg-slate-50 text-slate-700 hover:text-[#1D4ED8] rounded-full shadow-sm border border-slate-200 transition-colors duration-150 cursor-pointer"
             title="Locate My Position (GPS)"
+            aria-label="Locate My Position (GPS)"
           >
-            <LocateFixed className="w-4 h-4 text-blue-700" strokeWidth={1.75} />
+            <LocateFixed className="w-4 h-4 text-[#1D4ED8]" strokeWidth={1.75} />
           </button>
         </div>
       </div>
-
-      {/* Live POI Status Pill (Shown below control bar when EV/Petrol layer is active) */}
-      {poiStatus && !clickedAddress && (
-        <div className="absolute top-14 left-3 z-20 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full px-3 py-1 shadow-sm inline-flex items-center gap-2 text-[11px] font-medium text-[#0F172A]">
-          <span
-            className={`w-2 h-2 rounded-full flex-shrink-0 ${
-              poiStatus.tone === "loading"
-                ? "bg-[#1D4ED8] animate-pulse"
-                : poiStatus.category === "ev_charging_stations"
-                ? "bg-[#059669]"
-                : "bg-[#0284C7]"
-            }`}
-          />
-          <span>{poiStatus.text}</span>
-        </div>
-      )}
 
       {/* Reverse Geocode Click Toast */}
       {clickedAddress && (
@@ -878,7 +1028,7 @@ export default function InteractiveMap({
 
       {/* Active In-App Route Banner / Drawer Overlay */}
       {activeRoute && (
-        <div className="absolute bottom-4 left-4 right-4 md:left-6 md:right-auto md:w-[400px] z-30 bg-slate-900 text-white rounded-xl p-4 shadow-md border border-slate-700 space-y-3">
+        <div className="absolute bottom-[88px] left-3 right-3 sm:bottom-3 sm:left-[92px] sm:right-auto md:w-[390px] z-30 bg-slate-900 text-white rounded-xl p-4 shadow-md border border-slate-700 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <span className="text-[11px] font-medium text-slate-400 block">
@@ -989,9 +1139,9 @@ export default function InteractiveMap({
         </div>
       )}
 
-      {/* Compact Floating Bottom-Left Route & Selection HUD Pill (When turn-by-turn drawer is closed) */}
+      {/* Compact Floating Route & Selection HUD Pill (Positioned cleanly beside Layers thumbnail) */}
       {selectedListing && !activeRoute && (
-        <div className="absolute bottom-3 left-3 right-14 sm:right-auto sm:max-w-[540px] z-20 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+        <div className="absolute bottom-[88px] left-3 right-3 sm:bottom-3 sm:left-[92px] sm:right-14 sm:max-w-[520px] z-20 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-2 h-2 rounded-full bg-[#1D4ED8] flex-shrink-0" />
@@ -1099,6 +1249,294 @@ export default function InteractiveMap({
           </div>
         </div>
       )}
+
+      {/* Bottom-Left Google-Maps-Style Layers Thumbnail Button & Expandable Drawer */}
+      <div
+        className="absolute bottom-3 left-3 z-30 flex flex-col items-start"
+        onMouseEnter={() => {
+          if (layersCloseTimerRef.current) clearTimeout(layersCloseTimerRef.current);
+          setLayersOpen(true);
+        }}
+        onMouseLeave={() => {
+          if (layersPinned) return;
+          layersCloseTimerRef.current = setTimeout(() => {
+            setLayersOpen(false);
+          }, 180);
+        }}
+      >
+        {(layersOpen || layersPinned) && (
+          <div
+            role="dialog"
+            aria-label="Map layers"
+            className="mb-2 w-72 max-h-[385px] overflow-y-auto bg-white border border-slate-200 rounded-2xl p-4 shadow-lg text-[#0F172A] space-y-3.5"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Map Layers
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLayersPinned(false);
+                  setLayersOpen(false);
+                }}
+                className="p-1 rounded-lg text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
+                aria-label="Close layers drawer"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            {/* Section 1: Map details (2x2 Grid) */}
+            <div>
+              <p className="text-[11px] font-semibold text-slate-700 mb-2">Map details</p>
+              <div className="grid grid-cols-2 gap-2">
+                {/* EV Stations */}
+                <button
+                  type="button"
+                  onClick={() => handleScanPoi("ev_charging_stations")}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    nearbyPoiType === "ev_charging_stations"
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] flex items-center justify-center flex-shrink-0">
+                    <Zap className="w-4 h-4 text-[#059669]" strokeWidth={2} />
+                  </div>
+                  <span className="text-xs font-medium text-[#0F172A] leading-tight">
+                    EV Stations
+                  </span>
+                </button>
+
+                {/* Petrol Pumps */}
+                <button
+                  type="button"
+                  onClick={() => handleScanPoi("fuel_stations")}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    nearbyPoiType === "fuel_stations"
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#E0F2FE] border border-[#BAE6FD] flex items-center justify-center flex-shrink-0">
+                    <Fuel className="w-4 h-4 text-[#0284C7]" strokeWidth={2} />
+                  </div>
+                  <span className="text-xs font-medium text-[#0F172A] leading-tight">
+                    Petrol Pumps
+                  </span>
+                </button>
+
+                {/* Transit */}
+                <button
+                  type="button"
+                  onClick={() => handleScanPoi("transit_stations")}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    nearbyPoiType === "transit_stations"
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center flex-shrink-0">
+                    <TrainFront className="w-4 h-4 text-[#1E3A8A]" strokeWidth={2} />
+                  </div>
+                  <span className="text-xs font-medium text-[#0F172A] leading-tight">
+                    Transit
+                  </span>
+                </button>
+
+                {/* Terrain */}
+                <button
+                  type="button"
+                  onClick={() => handleStyleChange(currentStyle === "terrain" ? "streets" : "terrain")}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    currentStyle === "terrain"
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center flex-shrink-0">
+                    <Mountain className="w-4 h-4 text-[#059669]" strokeWidth={2} />
+                  </div>
+                  <span className="text-xs font-medium text-[#0F172A] leading-tight">
+                    Terrain
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Section 2: Map tools (2-Column Grid) */}
+            <div className="pt-2.5 border-t border-slate-100">
+              <p className="text-[11px] font-semibold text-slate-700 mb-2">Map tools</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMeasuring((prev) => !prev)}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    isMeasuring
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0">
+                    <Ruler className="w-4 h-4 text-[#1D4ED8]" strokeWidth={2} />
+                  </div>
+                  <span className="text-xs font-medium text-[#0F172A] leading-tight">
+                    Measure
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showSelectionRoute && (selectionRoute || activeRoute)) {
+                      setShowSelectionRoute(false);
+                      handleCloseRoute();
+                    } else {
+                      setShowSelectionRoute(true);
+                      if (!selectedListing && Array.isArray(listings) && listings.length > 0) {
+                        onSelectListing?.(listings[0]);
+                      }
+                    }
+                  }}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    showSelectionRoute && (selectionRoute || activeRoute)
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0">
+                    <Navigation className="w-4 h-4 text-[#1D4ED8]" strokeWidth={2} />
+                  </div>
+                  <span className="text-xs font-medium text-[#0F172A] leading-tight">
+                    Route &amp; ETA
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Section 3: Map type (2-Column Tiles + Labels Checkbox) */}
+            <div className="pt-2.5 border-t border-slate-100">
+              <p className="text-[11px] font-semibold text-slate-700 mb-2">Map type</p>
+              <div className="grid grid-cols-2 gap-2">
+                {/* Default Map Tile */}
+                <button
+                  type="button"
+                  onClick={() => handleStyleChange("streets")}
+                  className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                    currentStyle === "streets"
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <svg viewBox="0 0 96 48" className="w-full h-11 rounded-lg border border-slate-200 bg-[#EEF4F8]" aria-hidden="true">
+                    <rect width="96" height="48" fill="#EEF4F8" />
+                    <path d="M0 16 H96 M0 34 H96 M28 0 V48 M68 0 V48" stroke="#FFFFFF" strokeWidth="4" />
+                    <path d="M52 20 Q66 26 78 44" stroke="#93C5FD" strokeWidth="4" fill="none" />
+                    <rect x="6" y="4" width="18" height="9" rx="2" fill="#A7F3D0" />
+                    <rect x="72" y="4" width="18" height="9" rx="2" fill="#A7F3D0" />
+                  </svg>
+                  <span className="block text-xs font-medium text-[#0F172A] mt-1">Default</span>
+                </button>
+
+                {/* Satellite Map Tile */}
+                <button
+                  type="button"
+                  onClick={() => handleStyleChange("satellite")}
+                  className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                    currentStyle === "satellite"
+                      ? "border-[#1D4ED8] ring-2 ring-[#1D4ED8] bg-blue-50/40"
+                      : "border-slate-200 hover:bg-slate-50 bg-white"
+                  }`}
+                >
+                  <svg viewBox="0 0 96 48" className="w-full h-11 rounded-lg border border-slate-300 bg-[#1E3A2F]" aria-hidden="true">
+                    <rect width="96" height="48" fill="#1E3A2F" />
+                    <path d="M0 24 Q34 10 96 28" stroke="#334155" strokeWidth="5" fill="none" />
+                    <path d="M18 0 L52 48" stroke="#475569" strokeWidth="2.5" />
+                    <rect x="60" y="6" width="24" height="14" rx="2" fill="#14532D" />
+                    <rect x="8" y="28" width="22" height="12" rx="2" fill="#0F172A" opacity="0.55" />
+                  </svg>
+                  <span className="block text-xs font-medium text-[#0F172A] mt-1">Satellite</span>
+                </button>
+              </div>
+
+              {/* Labels Checkbox & Optional Night Mode */}
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={showLabels}
+                    onClick={() => handleToggleLabels(!showLabels)}
+                    className={`w-4 h-4 rounded flex items-center justify-center border transition-colors cursor-pointer ${
+                      showLabels
+                        ? "bg-[#1D4ED8] border-[#1D4ED8] text-white"
+                        : "bg-white border-slate-300 text-transparent"
+                    }`}
+                  >
+                    <Check className="w-3 h-3" strokeWidth={3} />
+                  </button>
+                  <span>Labels</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => handleStyleChange(currentStyle === "dark" ? "streets" : "dark")}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+                    currentStyle === "dark"
+                      ? "bg-[#0F172A] text-white border-[#0F172A]"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  Night mode
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Thumbnail Trigger Card (Click toggles Default <-> Satellite; hover or Layers strip opens Drawer) */}
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-1 flex flex-col items-center w-[72px] select-none">
+          <button
+            type="button"
+            onClick={() => handleStyleChange(currentStyle === "satellite" ? "streets" : "satellite")}
+            className="relative w-full h-11 rounded-lg overflow-hidden border border-slate-200 cursor-pointer group"
+            title={currentStyle === "satellite" ? "Switch to Default map" : "Switch to Satellite imagery"}
+            aria-label={currentStyle === "satellite" ? "Switch to Default map" : "Switch to Satellite imagery"}
+          >
+            {currentStyle === "satellite" ? (
+              <svg viewBox="0 0 80 48" className="w-full h-full" aria-hidden="true">
+                <rect width="80" height="48" fill="#EEF4F8" />
+                <path d="M0 16 H80 M0 32 H80 M24 0 V48 M56 0 V48" stroke="#FFFFFF" strokeWidth="3.5" />
+                <rect x="6" y="4" width="14" height="8" rx="1.5" fill="#A7F3D0" />
+                <path d="M44 20 Q56 26 66 44" stroke="#93C5FD" strokeWidth="3.5" fill="none" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 80 48" className="w-full h-full" aria-hidden="true">
+                <rect width="80" height="48" fill="#1E3A2F" />
+                <path d="M0 24 Q30 12 80 28" stroke="#334155" strokeWidth="4.5" fill="none" />
+                <path d="M16 0 L48 48" stroke="#475569" strokeWidth="2.5" />
+                <rect x="48" y="6" width="22" height="12" rx="1.5" fill="#14532D" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const nextPinned = !(layersPinned || layersOpen);
+              setLayersPinned(nextPinned);
+              setLayersOpen(nextPinned);
+            }}
+            className="w-full mt-1 py-0.5 rounded-md text-[11px] font-semibold text-[#0F172A] hover:bg-slate-100 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+            aria-expanded={layersOpen || layersPinned}
+          >
+            <Layers className="w-3 h-3 text-[#1D4ED8]" strokeWidth={2} />
+            <span>Layers</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

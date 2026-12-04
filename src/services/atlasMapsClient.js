@@ -29,11 +29,12 @@ const OVERPASS_MIRRORS = [
 ];
 
 const OVERPASS_CATEGORY_TAGS = {
-  ev_charging_stations: 'nwr["amenity"="charging_station"]',
-  fuel_stations: 'nwr["amenity"="fuel"]',
-  petrol_pumps: 'nwr["amenity"="fuel"]',
-  parking_areas: 'nwr["amenity"="parking"]',
-  hospitals: 'nwr["amenity"="hospital"]'
+  ev_charging_stations: ['nwr["amenity"="charging_station"]'],
+  fuel_stations: ['nwr["amenity"="fuel"]'],
+  petrol_pumps: ['nwr["amenity"="fuel"]'],
+  transit_stations: ['nwr["railway"="station"]', 'nwr["amenity"="bus_station"]'],
+  parking_areas: ['nwr["amenity"="parking"]'],
+  hospitals: ['nwr["amenity"="hospital"]']
 };
 
 const POI_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -214,6 +215,89 @@ const CURATED_FALLBACK_STATIONS = {
       longitude: 72.8682,
       power: "120 kW Dual"
     }
+  ],
+  transit_stations: [
+    {
+      id: "fb-transit-panvel-1",
+      name: "Panvel Junction Railway Station",
+      operator: "Central & Harbour Line",
+      brand: "Railway Station",
+      address: "Station Rd, Old Panvel",
+      latitude: 18.9894,
+      longitude: 73.1175
+    },
+    {
+      id: "fb-transit-panvel-bus",
+      name: "Panvel MSRTC Bus Stand",
+      operator: "MSRTC / NMMT",
+      brand: "Bus Station",
+      address: "Panvel Depot, Sion-Panvel Hwy",
+      latitude: 18.9912,
+      longitude: 73.1128
+    },
+    {
+      id: "fb-transit-khandeshwar",
+      name: "Khandeshwar Railway Station",
+      operator: "Harbour Line",
+      brand: "Railway Station",
+      address: "Sector 16, New Panvel West",
+      latitude: 19.0072,
+      longitude: 73.0954
+    },
+    {
+      id: "fb-transit-mansarovar",
+      name: "Mansarovar Railway Station",
+      operator: "Harbour Line",
+      brand: "Railway Station",
+      address: "Sector 20, Kamothe, Navi Mumbai",
+      latitude: 19.0168,
+      longitude: 73.0806
+    },
+    {
+      id: "fb-transit-kharghar",
+      name: "Kharghar Railway Station",
+      operator: "Harbour Line & Metro",
+      brand: "Railway Station",
+      address: "Sector 1, Kharghar, Navi Mumbai",
+      latitude: 19.0262,
+      longitude: 73.0598
+    },
+    {
+      id: "fb-transit-belapur",
+      name: "CBD Belapur Railway Station",
+      operator: "Harbour & Trans-Harbour",
+      brand: "Railway Station",
+      address: "Sector 11, CBD Belapur",
+      latitude: 19.0191,
+      longitude: 73.0394
+    },
+    {
+      id: "fb-transit-seawoods",
+      name: "Seawoods-Darave Station",
+      operator: "Harbour Line",
+      brand: "Railway Station",
+      address: "Sector 40, Seawoods, Nerul",
+      latitude: 19.0218,
+      longitude: 73.0192
+    },
+    {
+      id: "fb-transit-vashi",
+      name: "Vashi Railway Station",
+      operator: "Harbour Line",
+      brand: "Railway Station",
+      address: "Sector 30A, Vashi, Navi Mumbai",
+      latitude: 19.0634,
+      longitude: 72.9995
+    },
+    {
+      id: "fb-transit-kurla",
+      name: "Lokmanya Tilak / Kurla Station",
+      operator: "Central Railway",
+      brand: "Railway Terminus",
+      address: "Tilak Nagar / Kurla East, Mumbai",
+      latitude: 19.0652,
+      longitude: 72.8794
+    }
   ]
 };
 
@@ -260,9 +344,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 // Available tile styles (100% Key-Free, Unwatermarked Esri / OpenTopoMap)
 const STREETS_STYLE = {
   id: "streets",
-  name: "Streets",
+  name: "Default",
   url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
   overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+  overlayUrls: [
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+  ],
   filter: "none",
   attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, OpenStreetMap contributors',
   maxNativeZoom: 16,
@@ -274,6 +361,7 @@ const VOYAGER_LEGACY_STYLE = {
   name: "Streets",
   url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
   overlayUrl: null,
+  overlayUrls: [],
   filter: "none",
   attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, METI, OpenStreetMap contributors',
   maxNativeZoom: 19,
@@ -285,6 +373,7 @@ const TERRAIN_STYLE = {
   name: "Terrain",
   url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
   overlayUrl: null,
+  overlayUrls: [],
   subdomains: "abc",
   filter: "none",
   attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap',
@@ -302,6 +391,10 @@ export const ATLAS_MAP_STYLES = {
     name: "Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    overlayUrls: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+    ],
     filter: "none",
     attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, IGN, GIS User Community',
     maxNativeZoom: 19,
@@ -312,6 +405,9 @@ export const ATLAS_MAP_STYLES = {
     name: "Dark",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
     overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    overlayUrls: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+    ],
     filter: "none",
     attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
     maxNativeZoom: 16,
@@ -1261,9 +1357,12 @@ class AtlasMapsClient {
     }
 
     // 3. Direct Browser Multi-Mirror Overpass QL (nwr for nodes + ways + relations with out center tags)
-    const tag = OVERPASS_CATEGORY_TAGS[normalizedCategory] || 'nwr["amenity"="charging_station"]';
+    const clauses = OVERPASS_CATEGORY_TAGS[normalizedCategory] || ['nwr["amenity"="charging_station"]'];
     const isEv = normalizedCategory === "ev_charging_stations";
-    const overpassQl = `[out:json][timeout:10];(${tag}(around:${safeRadius},${safeLat},${safeLng}););out center tags 40;`;
+    const isTransit = normalizedCategory === "transit_stations";
+    const defaultStationName = isEv ? "EV Charging Station" : isTransit ? "Transit Station" : "Petrol Pump";
+    const aroundClauses = clauses.map((c) => `${c}(around:${safeRadius},${safeLat},${safeLng});`).join("");
+    const overpassQl = `[out:json][timeout:10];(${aroundClauses});out center tags 40;`;
 
     for (let i = 0; i < OVERPASS_MIRRORS.length; i++) {
       if (options.signal?.aborted) {
@@ -1304,8 +1403,9 @@ class AtlasMapsClient {
             seen.add(uniqKey);
 
             const tags = el.tags || {};
-            const operatorText = sanitizeText(tags.operator || tags.brand || "", { maxLength: 60 });
-            const rawName = tags.name || tags.brand || tags.operator || (isEv ? "EV Charging Station" : "Petrol Pump");
+            const transitFallbackType = tags.railway ? "Railway / Metro" : tags.amenity === "bus_station" ? "Bus Terminus" : "";
+            const operatorText = sanitizeText(tags.operator || tags.brand || tags.network || transitFallbackType, { maxLength: 60 });
+            const rawName = tags.name || tags.brand || tags.operator || defaultStationName;
             const name = sanitizeText(rawName, { maxLength: 100 });
             const address = sanitizeText(
               [tags["addr:street"], tags["addr:suburb"], tags["addr:city"]].filter(Boolean).join(", "),
