@@ -45,15 +45,21 @@
   font-family: inherit;
   border-radius: 0.5rem;
   z-index: 0;
-  background-color: #EEF4F8;
+  background-color: #e8eef3;
 }
 
-.leaflet-container.mode-streets {
-  background: #eef4f8 !important;
+.leaflet-container.mode-streets,
+.leaflet-container.mode-terrain {
+  background: #e8eef3 !important;
+}
+
+.leaflet-container.mode-satellite,
+.leaflet-container.mode-dark {
+  background: #0f172a !important;
 }
 
 .leaflet-container.mode-streets .leaflet-tile-pane {
-  filter: contrast(1.06) brightness(1.01) saturate(1.25) hue-rotate(-8deg);
+  filter: hue-rotate(15deg) saturate(0.75) brightness(1.05) contrast(1.04);
 }
 
 .leaflet-container.measuring-mode {

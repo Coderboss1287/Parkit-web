@@ -139,17 +139,42 @@ export default function InteractiveMap({
     const styleObj = ATLAS_MAP_STYLES[styleKey] || ATLAS_MAP_STYLES.streets;
 
     if (Array.isArray(tileOverlaysRef.current)) {
-      tileOverlaysRef.current.forEach((ov) => ov?.remove?.());
+      tileOverlaysRef.current.forEach((ov) => {
+        if (ov) {
+          ov.off?.();
+          map.removeLayer?.(ov);
+          ov.remove?.();
+        }
+      });
       tileOverlaysRef.current = [];
     }
     if (tileLayerRef.current) {
-      tileLayerRef.current.remove();
+      tileLayerRef.current.off?.();
+      map.removeLayer?.(tileLayerRef.current);
+      tileLayerRef.current.remove?.();
       tileLayerRef.current = null;
     }
 
+    const createResilientTileLayer = (url, opts) => {
+      const layer = L.tileLayer(url, {
+        ...opts,
+        crossOrigin: "anonymous"
+      });
+      layer.on("tileerror", (ev) => {
+        const tile = ev?.tile;
+        if (tile && !tile.dataset.corsFallbackApplied) {
+          tile.dataset.corsFallbackApplied = "1";
+          tile.removeAttribute("crossorigin");
+          const currentSrc = tile.src;
+          if (currentSrc) tile.src = currentSrc;
+        }
+      });
+      return layer;
+    };
+
     const baseOpts = {
       attribution: styleObj.attribution,
-      maxNativeZoom: styleObj.maxNativeZoom || 19,
+      maxNativeZoom: styleObj.maxNativeZoom || 17,
       maxZoom: styleObj.maxZoom || 20,
       zIndex: 1
     };
@@ -157,7 +182,7 @@ export default function InteractiveMap({
       baseOpts.subdomains = styleObj.subdomains;
     }
 
-    tileLayerRef.current = L.tileLayer(styleObj.url, baseOpts).addTo(map);
+    tileLayerRef.current = createResilientTileLayer(styleObj.url, baseOpts).addTo(map);
 
     // Hybrid reference overlays (toggled cleanly by the Layers Drawer Labels checkbox)
     const overlayList = Array.isArray(styleObj.overlayUrls)
@@ -167,16 +192,19 @@ export default function InteractiveMap({
       : [];
 
     if (labelsEnabled && overlayList.length > 0) {
+      const ovMaxNative = styleObj.overlayMaxNativeZoom || Math.min(styleObj.maxNativeZoom || 17, 17);
       tileOverlaysRef.current = overlayList.map((ovUrl, idx) =>
-        L.tileLayer(ovUrl, {
-          maxNativeZoom: styleObj.maxNativeZoom || 19,
+        createResilientTileLayer(ovUrl, {
+          maxNativeZoom: ovMaxNative,
           maxZoom: styleObj.maxZoom || 20,
           zIndex: 2 + idx
         }).addTo(map)
       );
     }
 
-    map.getContainer().classList.toggle("mode-streets", styleObj.id === "streets");
+    const container = map.getContainer();
+    container.classList.remove("mode-streets", "mode-terrain", "mode-satellite", "mode-dark");
+    container.classList.add(`mode-${styleObj.id || "streets"}`);
 
     const tilePane = map.getPane("tilePane");
     if (tilePane) {
@@ -197,8 +225,6 @@ export default function InteractiveMap({
       zoomControl: false,
       attributionControl: false
     });
-
-    attachBaseLayers(map, currentStyle, showLabels);
 
     // Flat architectural zoom controls + clean attribution
     L.control.zoom({ position: "bottomright" }).addTo(map);
@@ -271,20 +297,19 @@ export default function InteractiveMap({
     };
   }, []);
 
+  // Reactive base + reference layer remount whenever map mode or Labels toggle changes
+  useEffect(() => {
+    if (!mapInstanceRef.current) return;
+    attachBaseLayers(mapInstanceRef.current, currentStyle, showLabels);
+  }, [currentStyle, showLabels]);
+
   // Tile layer switcher across Streets (Default), Terrain, Satellite, and Dark
   const handleStyleChange = (styleKey) => {
     setCurrentStyle(styleKey);
-    if (mapInstanceRef.current) {
-      attachBaseLayers(mapInstanceRef.current, styleKey, showLabels);
-    }
   };
 
   const handleToggleLabels = (nextShowLabels) => {
-    const next = Boolean(nextShowLabels);
-    setShowLabels(next);
-    if (mapInstanceRef.current) {
-      attachBaseLayers(mapInstanceRef.current, currentStyle, next);
-    }
+    setShowLabels(Boolean(nextShowLabels));
   };
 
   // Fly cleanly to new search coordinates whenever location changes & clear stale route/click overlay
@@ -825,9 +850,9 @@ export default function InteractiveMap({
       {/* Map Container */}
       <div
         ref={mapContainerRef}
-        className={`w-full h-full min-h-[500px] flex-1 z-0 ${
-          currentStyle === "streets" ? "mode-streets" : ""
-        } ${isMeasuring ? "measuring-mode cursor-crosshair" : ""}`}
+        className={`w-full h-full min-h-[500px] flex-1 z-0 mode-${currentStyle} ${
+          isMeasuring ? "measuring-mode cursor-crosshair" : ""
+        }`}
       />
 
       {/* Top-Left Live Status & Distance Measure Bar */}

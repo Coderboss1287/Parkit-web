@@ -345,14 +345,15 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 const STREETS_STYLE = {
   id: "streets",
   name: "Default",
-  url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-  overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+  url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  overlayUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
   overlayUrls: [
-    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
   ],
   filter: "none",
-  attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, OpenStreetMap contributors',
-  maxNativeZoom: 16,
+  attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, METI, OpenStreetMap contributors',
+  maxNativeZoom: 18,
+  overlayMaxNativeZoom: 17,
   maxZoom: 20
 };
 
@@ -364,7 +365,7 @@ const VOYAGER_LEGACY_STYLE = {
   overlayUrls: [],
   filter: "none",
   attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, TomTom, Intermap, USGS, METI, OpenStreetMap contributors',
-  maxNativeZoom: 19,
+  maxNativeZoom: 18,
   maxZoom: 20
 };
 
@@ -377,7 +378,7 @@ const TERRAIN_STYLE = {
   subdomains: "abc",
   filter: "none",
   attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap',
-  maxNativeZoom: 17,
+  maxNativeZoom: 16,
   maxZoom: 20
 };
 
@@ -397,7 +398,8 @@ export const ATLAS_MAP_STYLES = {
     ],
     filter: "none",
     attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, IGN, GIS User Community',
-    maxNativeZoom: 19,
+    maxNativeZoom: 17,
+    overlayMaxNativeZoom: 17,
     maxZoom: 20
   },
   dark: {
@@ -411,6 +413,7 @@ export const ATLAS_MAP_STYLES = {
     filter: "none",
     attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
     maxNativeZoom: 16,
+    overlayMaxNativeZoom: 16,
     maxZoom: 20
   }
 };
