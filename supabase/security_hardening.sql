@@ -698,12 +698,7 @@ begin
     );
   end if;
 
-  v_new_payment_status := case
-    when coalesce(v_booking.payment_method, 'pay_at_location') = 'pay_at_location'
-         and coalesce(v_booking.payment_status, '') != 'paid'
-      then 'paid'
-    else v_booking.payment_status
-  end;
+  v_new_payment_status := 'paid';
 
   update public.bookings
   set status = 'checked_in',
@@ -715,7 +710,7 @@ begin
 
   return jsonb_build_object(
     'verified', true,
-    'message', 'Verified • Driver Checked In',
+    'message', 'Verified • Checked In',
     'booking', to_jsonb(v_updated) - 'gate_pin'
   );
 end;
@@ -723,5 +718,72 @@ $$;
 
 revoke all on function public.verify_booking_pin(uuid, text) from public;
 grant execute on function public.verify_booking_pin(uuid, text) to authenticated;
+
+-- Top Quick Check-In RPC: checks all active incoming host bookings by 4-digit PIN
+create or replace function public.verify_host_gate_pin(
+  p_pin text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller_id uuid;
+  v_pin text;
+  v_booking public.bookings;
+  v_updated public.bookings;
+begin
+  v_caller_id := auth.uid();
+  if v_caller_id is null then
+    raise exception 'Authentication required.'
+      using errcode = '42501';
+  end if;
+
+  v_pin := trim(coalesce(p_pin, ''));
+  if v_pin !~ '^\d{4}$' then
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'No active booking matches that PIN'
+    );
+  end if;
+
+  select b.*
+  into v_booking
+  from public.bookings b
+  join public.listings l
+    on l.id::text = coalesce(b.spot_id, b.listing_id)
+  where (coalesce(l.host_id, l.user_id) = v_caller_id or public.is_admin())
+    and lower(coalesce(b.status, 'confirmed')) not in ('checked_in', 'cancelled')
+    and trim(coalesce(b.gate_pin, '')) = v_pin
+  order by b.booking_date desc, b.created_at desc
+  limit 1
+  for update of b;
+
+  if not found then
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'No active booking matches that PIN'
+    );
+  end if;
+
+  update public.bookings
+  set status = 'checked_in',
+      checked_in_at = now(),
+      checked_in_by = v_caller_id,
+      payment_status = 'paid'
+  where id = v_booking.id
+  returning * into v_updated;
+
+  return jsonb_build_object(
+    'verified', true,
+    'message', 'Verified • Checked In',
+    'booking', to_jsonb(v_updated) - 'gate_pin'
+  );
+end;
+$$;
+
+revoke all on function public.verify_host_gate_pin(text) from public;
+grant execute on function public.verify_host_gate_pin(text) to authenticated;
 
 notify pgrst, 'reload schema';

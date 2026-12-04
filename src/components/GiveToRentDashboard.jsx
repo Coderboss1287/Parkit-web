@@ -29,6 +29,7 @@ export default function GiveToRentDashboard() {
     bookings,
     refreshBookings,
     verifyBookingGatePin,
+    verifyHostGatePinByCode,
     deleteListing,
     updateListing,
     messages,
@@ -44,6 +45,10 @@ export default function GiveToRentDashboard() {
   const [pinInputs, setPinInputs] = useState({});
   const [pinErrors, setPinErrors] = useState({});
   const [verifyingBookingId, setVerifyingBookingId] = useState(null);
+  const [quickPinInput, setQuickPinInput] = useState("");
+  const [quickPinError, setQuickPinError] = useState("");
+  const [quickVerifiedBooking, setQuickVerifiedBooking] = useState(null);
+  const [isVerifyingQuickPin, setIsVerifyingQuickPin] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated && user?.id && refreshBookings) {
@@ -60,14 +65,22 @@ export default function GiveToRentDashboard() {
           l.ownerId === user.id ||
           l.hostId === user.id ||
           l.userId === user.id ||
+          l.host_id === user.id ||
+          l.user_id === user.id ||
           l.owner?.id === user.id
       )
     : [];
 
-  const myListingIds = new Set(myListings.map((l) => l.id));
+  const myListingIds = new Set(myListings.map((l) => String(l.id)));
   const myBookings = isSuperAdmin
     ? bookings
-    : bookings.filter((b) => myListingIds.has(b.listingId));
+    : bookings.filter((b) => {
+        const targetSpotId = String(b.spotId ?? b.listingId ?? "");
+        return (
+          myListingIds.has(targetSpotId) ||
+          (user?.id && (b.hostId === user.id || b.ownerId === user.id))
+        );
+      });
 
   // Availability blocker states
   const [blockedDate, setBlockedDate] = useState("");
@@ -100,8 +113,117 @@ export default function GiveToRentDashboard() {
     }
   };
 
+  const handleQuickPinVerify = async (e) => {
+    e.preventDefault();
+    const rawPin = quickPinInput.trim();
+    setQuickPinError("");
+    setQuickVerifiedBooking(null);
+
+    if (!/^\d{4}$/.test(rawPin)) {
+      setQuickPinError("No active booking matches that PIN");
+      return;
+    }
+
+    setIsVerifyingQuickPin(true);
+    try {
+      const matched = await verifyHostGatePinByCode(rawPin);
+      setQuickVerifiedBooking(matched);
+      setQuickPinInput("");
+    } catch (err) {
+      setQuickPinError(err?.message || "No active booking matches that PIN");
+    } finally {
+      setIsVerifyingQuickPin(false);
+    }
+  };
+
+  const renderQuickGateCheckInCard = () => (
+    <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#1D4ED8]" strokeWidth={1.75} />
+            <h3 className="text-base font-semibold text-[#0F172A]">Gate PIN Verification</h3>
+          </div>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Enter a driver&apos;s 4-digit Gate PIN to verify arrival, collect gate payment if due, and mark Checked In.
+          </p>
+        </div>
+
+        <form onSubmit={handleQuickPinVerify} className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            autoComplete="off"
+            placeholder="Enter 4-digit PIN"
+            value={quickPinInput}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+              setQuickPinInput(digits);
+              if (quickPinError) setQuickPinError("");
+            }}
+            aria-label="Enter 4-digit PIN"
+            className={`w-40 px-3 py-2 bg-white border rounded-lg text-xs font-mono text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+              quickPinError
+                ? "border-rose-300 focus:ring-rose-200"
+                : "border-[#E2E8F0] focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+            }`}
+          />
+          <button
+            type="submit"
+            disabled={isVerifyingQuickPin}
+            className="px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap"
+          >
+            {isVerifyingQuickPin ? "Verifying..." : "Verify & Check In"}
+          </button>
+        </form>
+      </div>
+
+      {quickPinError && (
+        <div
+          className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2"
+          role="alert"
+        >
+          <AlertCircle className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} />
+          <span>{quickPinError}</span>
+        </div>
+      )}
+
+      {quickVerifiedBooking && (
+        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
+                <CheckCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                Verified • Checked In
+              </span>
+              <span className="font-mono text-[11px] text-emerald-700">
+                ({quickVerifiedBooking.id})
+              </span>
+            </div>
+            <p className="text-[#0F172A] font-medium">
+              {quickVerifiedBooking.listingTitle} · {quickVerifiedBooking.date} ·{" "}
+              {quickVerifiedBooking.startTime} – {quickVerifiedBooking.endTime}
+              {(quickVerifiedBooking.licensePlate || quickVerifiedBooking.vehicleNumber)
+                ? ` · ${quickVerifiedBooking.licensePlate || quickVerifiedBooking.vehicleNumber}`
+                : ""}
+            </p>
+          </div>
+          <div className="text-left sm:text-right">
+            <span className="font-semibold text-emerald-800 tabular-nums">
+              ₹{formatInr(quickVerifiedBooking.totalAmount)} · Paid
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   const renderGateCheckInControl = (b) => {
-    if (b.status === "checked_in") {
+    const normStatus = String(b.status || "").trim().toLowerCase();
+
+    if (normStatus === "checked_in") {
       return (
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
@@ -112,10 +234,10 @@ export default function GiveToRentDashboard() {
       );
     }
 
-    if (b.status !== "confirmed") {
+    if (normStatus === "cancelled") {
       return (
         <span className="text-xs text-slate-400 capitalize">
-          {b.status === "cancelled" ? "Cancelled" : "Completed"}
+          Cancelled
         </span>
       );
     }
@@ -378,6 +500,9 @@ export default function GiveToRentDashboard() {
                 <p className="text-xs text-slate-500 mt-1.5">88% goes directly to host</p>
               </div>
             </div>
+
+            {/* Top Quick Gate Check-In Card */}
+            {renderQuickGateCheckInCard()}
 
             {/* Recent Bookings & Host Guide */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -692,7 +817,9 @@ export default function GiveToRentDashboard() {
 
         {/* TAB 4: INCOMING RESERVATIONS */}
         {activeTab === "bookings" && (
-          <div className="bg-white rounded-xl p-6 border border-[#E2E8F0] space-y-4">
+          <div className="space-y-4">
+            {renderQuickGateCheckInCard()}
+            <div className="bg-white rounded-xl p-6 border border-[#E2E8F0] space-y-4">
             <h2 className="text-lg font-semibold text-[#0F172A]">
               Incoming Reservations ({myBookings.length})
             </h2>
@@ -737,25 +864,30 @@ export default function GiveToRentDashboard() {
                           )}
                         </td>
                         <td className="py-3.5 pr-3 whitespace-nowrap">
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-xs font-medium ${
-                              b.status === "checked_in"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : b.status === "confirmed"
-                                ? "bg-blue-50 text-[#1D4ED8] border border-blue-200"
-                                : b.status === "completed"
-                                ? "bg-slate-100 text-slate-600 border border-[#E2E8F0]"
-                                : "bg-rose-50 text-rose-700 border border-rose-200"
-                            }`}
-                          >
-                            {b.status === "checked_in"
-                              ? "Checked In"
-                              : b.status === "confirmed"
-                              ? "Confirmed"
-                              : b.status === "completed"
-                              ? "Completed"
-                              : "Cancelled"}
-                          </span>
+                          {(() => {
+                            const normStatus = String(b.status || "").trim().toLowerCase();
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-xs font-medium ${
+                                  normStatus === "checked_in"
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : normStatus === "cancelled"
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : normStatus === "completed"
+                                    ? "bg-slate-100 text-slate-600 border border-[#E2E8F0]"
+                                    : "bg-blue-50 text-[#1D4ED8] border border-blue-200"
+                                }`}
+                              >
+                                {normStatus === "checked_in"
+                                  ? "Checked In"
+                                  : normStatus === "cancelled"
+                                  ? "Cancelled"
+                                  : normStatus === "completed"
+                                  ? "Completed"
+                                  : "Confirmed"}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-3.5 min-w-[260px]">
                           {renderGateCheckInControl(b)}
@@ -766,6 +898,7 @@ export default function GiveToRentDashboard() {
                 </table>
               </div>
             )}
+          </div>
           </div>
         )}
 

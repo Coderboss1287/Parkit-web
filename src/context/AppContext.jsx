@@ -610,6 +610,8 @@ export function AppProvider({ children }) {
       targetListing.ownerId === verifiedUser.id ||
       targetListing.hostId === verifiedUser.id ||
       targetListing.userId === verifiedUser.id ||
+      targetListing.host_id === verifiedUser.id ||
+      targetListing.user_id === verifiedUser.id ||
       targetListing.owner?.id === verifiedUser.id ||
       isAdmin
     );
@@ -977,7 +979,9 @@ export function AppProvider({ children }) {
       throw new Error("Booking not found.");
     }
 
-    const parentListing = listings.find((l) => l.id === targetBooking.listingId);
+    const parentListing = listings.find(
+      (l) => String(l.id) === String(targetBooking.spotId ?? targetBooking.listingId ?? "")
+    );
     if (parentListing && !isAuthorizedListingOwner(parentListing, verifiedUser)) {
       throw new Error("Unauthorized: Only the space host can check in this booking.");
     }
@@ -989,24 +993,19 @@ export function AppProvider({ children }) {
     if (auth?.isSupabaseConfigured && isUuid) {
       const res = await supabaseDataService.verifyBookingGatePin(bookingId, cleanPin);
       if (res?.verified && res.booking) {
+        const checkedBooking = {
+          ...targetBooking,
+          ...res.booking,
+          status: "checked_in",
+          paymentStatus: "paid",
+          checkedInAt: res.booking.checkedInAt || new Date().toISOString(),
+          gatePin: targetBooking.userId === verifiedUser.id ? targetBooking.gatePin : null,
+          pinCode: targetBooking.userId === verifiedUser.id ? targetBooking.pinCode : null
+        };
         setBookings((prev) =>
-          prev.map((b) =>
-            b.id === bookingId
-              ? {
-                  ...b,
-                  ...res.booking,
-                  status: "checked_in",
-                  checkedInAt: res.booking.checkedInAt || new Date().toISOString(),
-                  paymentStatus:
-                    res.booking.paymentStatus ||
-                    (b.paymentMethod === "pay_at_location" ? "paid" : b.paymentStatus),
-                  gatePin: b.userId === verifiedUser.id ? b.gatePin : null,
-                  pinCode: b.userId === verifiedUser.id ? b.pinCode : null
-                }
-              : b
-          )
+          prev.map((b) => (b.id === bookingId ? checkedBooking : b))
         );
-        return res.booking;
+        return checkedBooking;
       }
     }
 
@@ -1017,17 +1016,69 @@ export function AppProvider({ children }) {
     }
 
     const checkedInAt = new Date().toISOString();
-    const shouldMarkPaid =
-      targetBooking.paymentMethod === "pay_at_location" && targetBooking.paymentStatus !== "paid";
     const updatedBooking = {
       ...targetBooking,
       status: "checked_in",
-      checkedInAt,
-      paymentStatus: shouldMarkPaid ? "paid" : targetBooking.paymentStatus
+      paymentStatus: "paid",
+      checkedInAt
     };
 
     setBookings((prev) => prev.map((b) => (b.id === bookingId ? updatedBooking : b)));
     return updatedBooking;
+  };
+
+  // Top Quick Check-In: validates a 4-digit PIN across all active incoming host bookings
+  const verifyHostGatePinByCode = async (enteredPin) => {
+    const verifiedUser = await verifyActiveSession();
+    const cleanPin = sanitizeText(String(enteredPin || ""), { maxLength: 8 }).trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      throw new Error("No active booking matches that PIN");
+    }
+
+    const hostListingIds = new Set(
+      listings
+        .filter((l) => isAuthorizedListingOwner(l, verifiedUser))
+        .map((l) => String(l.id))
+    );
+
+    const localMatch = bookings.find((b) => {
+      const normStatus = String(b.status || "").trim().toLowerCase();
+      if (normStatus === "checked_in" || normStatus === "cancelled") return false;
+      const targetId = String(b.spotId ?? b.listingId ?? "");
+      const belongsToHost =
+        hostListingIds.has(targetId) ||
+        b.hostId === verifiedUser.id ||
+        b.ownerId === verifiedUser.id ||
+        user?.role === "admin";
+      if (!belongsToHost) return false;
+      const candidatePin = String(b.gatePin || b.pinCode || "").trim();
+      return Boolean(candidatePin && candidatePin === cleanPin);
+    });
+
+    if (localMatch) {
+      return verifyBookingGatePin(localMatch.id, cleanPin);
+    }
+
+    if (auth?.isSupabaseConfigured) {
+      const res = await supabaseDataService.verifyHostGatePinByCode(cleanPin);
+      if (res?.verified && res.booking) {
+        const checkedBooking = {
+          ...res.booking,
+          status: "checked_in",
+          paymentStatus: "paid",
+          checkedInAt: res.booking.checkedInAt || new Date().toISOString()
+        };
+        setBookings((prev) => {
+          const exists = prev.some((item) => item.id === checkedBooking.id);
+          return exists
+            ? prev.map((item) => (item.id === checkedBooking.id ? { ...item, ...checkedBooking } : item))
+            : [checkedBooking, ...prev];
+        });
+        return checkedBooking;
+      }
+    }
+
+    throw new Error("No active booking matches that PIN");
   };
 
   // Send Chat Message (requires active session, sanitization & cooldown)
@@ -1118,6 +1169,7 @@ export function AppProvider({ children }) {
         refreshBookings,
         cancelBooking,
         verifyBookingGatePin,
+        verifyHostGatePinByCode,
         hasBookingConflict,
         messages,
         sendChatMessage,

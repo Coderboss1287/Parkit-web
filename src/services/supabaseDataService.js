@@ -116,18 +116,18 @@ function parseListingMetadata(row, lat, lng) {
     recurringDays: Array.isArray(baseSchedule.recurringDays)
       ? baseSchedule.recurringDays
       : metaMap.days
-      ? metaMap.days.split("|").filter(Boolean)
-      : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        ? metaMap.days.split("|").filter(Boolean)
+        : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     blockedDates: Array.isArray(baseSchedule.blockedDates)
       ? baseSchedule.blockedDates
       : metaMap.blocked_dates
-      ? metaMap.blocked_dates.split("|").filter(Boolean)
-      : [],
+        ? metaMap.blocked_dates.split("|").filter(Boolean)
+        : [],
     blockedSlots: Array.isArray(baseSchedule.blockedSlots)
       ? baseSchedule.blockedSlots
       : metaMap.blocked_slots
-      ? metaMap.blocked_slots.split("|").filter(Boolean)
-      : [],
+        ? metaMap.blocked_slots.split("|").filter(Boolean)
+        : [],
     spatialCell:
       baseSchedule.spatialCell ||
       (metaMap.spatial_cell ? { cellId: metaMap.spatial_cell, lat, lng } : getGlobalSpatialIndex(lat, lng))
@@ -209,46 +209,46 @@ function normalizeListingRecord(row) {
     vehicleTypes: Array.isArray(row.vehicle_types)
       ? row.vehicle_types
       : Array.isArray(row.vehicleTypes)
-      ? row.vehicleTypes
-      : ["four_wheeler", "suv"],
+        ? row.vehicleTypes
+        : ["four_wheeler", "suv"],
     amenities: amenitiesList,
     features: visibleFeatures,
     isCovered:
       row.is_covered !== undefined
         ? Boolean(row.is_covered)
         : row.isCovered !== undefined
-        ? Boolean(row.isCovered)
-        : hasAmenityMatch(amenitiesList, ["covered", "canopy", "roof"]),
+          ? Boolean(row.isCovered)
+          : hasAmenityMatch(amenitiesList, ["covered", "canopy", "roof"]),
     hasCCTV:
       row.has_cctv !== undefined
         ? Boolean(row.has_cctv)
         : row.hasCCTV !== undefined
-        ? Boolean(row.hasCCTV)
-        : hasAmenityMatch(amenitiesList, ["cctv", "camera"]),
+          ? Boolean(row.hasCCTV)
+          : hasAmenityMatch(amenitiesList, ["cctv", "camera"]),
     hasSecurity:
       row.has_security !== undefined
         ? Boolean(row.has_security)
         : row.hasSecurity !== undefined
-        ? Boolean(row.hasSecurity)
-        : hasAmenityMatch(amenitiesList, ["security", "guard"]),
+          ? Boolean(row.hasSecurity)
+          : hasAmenityMatch(amenitiesList, ["security", "guard"]),
     hasEVCharging:
       row.has_ev_charging !== undefined
         ? Boolean(row.has_ev_charging)
         : row.hasEVCharging !== undefined
-        ? Boolean(row.hasEVCharging)
-        : hasAmenityMatch(amenitiesList, ["ev", "charging", "charger"]),
+          ? Boolean(row.hasEVCharging)
+          : hasAmenityMatch(amenitiesList, ["ev", "charging", "charger"]),
     hasValet:
       row.has_valet !== undefined
         ? Boolean(row.has_valet)
         : row.hasValet !== undefined
-        ? Boolean(row.hasValet)
-        : hasAmenityMatch(amenitiesList, ["valet"]),
+          ? Boolean(row.hasValet)
+          : hasAmenityMatch(amenitiesList, ["valet"]),
     isAvailable:
       row.is_available !== undefined
         ? Boolean(row.is_available)
         : row.status
-        ? row.status !== "inactive"
-        : row.isAvailable !== false,
+          ? row.status !== "inactive"
+          : row.isAvailable !== false,
     status: row.status || (row.is_available === false ? "inactive" : "active"),
     rating: Number(row.rating ?? 5.0),
     reviewCount: Number(row.review_count ?? row.reviewCount ?? 0),
@@ -281,12 +281,12 @@ function normalizeBookingRecord(row, { maskPin = false } = {}) {
   const totalAmount = Number(row.total_amount ?? row.totalAmount ?? 50);
   const listingTitle = sanitizeText(
     row.spot_title ??
-      row.spotTitle ??
-      row.spot_name ??
-      row.spotName ??
-      row.listing_title ??
-      row.listingTitle ??
-      "Parking Space",
+    row.spotTitle ??
+    row.spot_name ??
+    row.spotName ??
+    row.listing_title ??
+    row.listingTitle ??
+    "Parking Space",
     { maxLength: 140 }
   );
   const address = sanitizeText(row.spot_address ?? row.spotAddress ?? row.address ?? "", { maxLength: 240 });
@@ -866,32 +866,32 @@ export const supabaseDataService = {
     const normalized = normalizeBookingRecord(data);
     return normalized
       ? {
-          ...normalized,
-          userEmail: (authUser.email || bookingData.userEmail || "").toLowerCase(),
-          userName: sanitizeText(
-            authUser.user_metadata?.full_name || bookingData.userName || "Customer",
-            { maxLength: 80 }
-          ),
-          endTime,
-          hourlyRate,
-          rentalAmount,
-          platformFee,
-          gstAmount,
-          ownerEarnings,
-          ownerName: sanitizeText(
-            bookingData.ownerName || fallbackListing?.owner?.name || "Verified Host",
-            { maxLength: 80 }
-          ),
-          ownerPhone: sanitizeText(
-            bookingData.ownerPhone || fallbackListing?.owner?.maskedPhone || "",
-            { maxLength: 24 }
-          ),
-          paymentMethod: bookingData.paymentMethod || normalized.paymentMethod,
-          paymentStatus: paymentStatus || normalized.paymentStatus,
-          transactionId: transactionId || normalized.transactionId,
-          pinCode: normalized.gatePin || normalized.pinCode || gatePin,
-          gatePin: normalized.gatePin || normalized.pinCode || gatePin
-        }
+        ...normalized,
+        userEmail: (authUser.email || bookingData.userEmail || "").toLowerCase(),
+        userName: sanitizeText(
+          authUser.user_metadata?.full_name || bookingData.userName || "Customer",
+          { maxLength: 80 }
+        ),
+        endTime,
+        hourlyRate,
+        rentalAmount,
+        platformFee,
+        gstAmount,
+        ownerEarnings,
+        ownerName: sanitizeText(
+          bookingData.ownerName || fallbackListing?.owner?.name || "Verified Host",
+          { maxLength: 80 }
+        ),
+        ownerPhone: sanitizeText(
+          bookingData.ownerPhone || fallbackListing?.owner?.maskedPhone || "",
+          { maxLength: 24 }
+        ),
+        paymentMethod: bookingData.paymentMethod || normalized.paymentMethod,
+        paymentStatus: paymentStatus || normalized.paymentStatus,
+        transactionId: transactionId || normalized.transactionId,
+        pinCode: normalized.gatePin || normalized.pinCode || gatePin,
+        gatePin: normalized.gatePin || normalized.pinCode || gatePin
+      }
       : null;
   },
 
@@ -968,11 +968,10 @@ export const supabaseDataService = {
     }
 
     const nowIso = new Date().toISOString();
-    const shouldMarkPaid = row.payment_method === "pay_at_location" && row.payment_status !== "paid";
     const updateFields = {
       status: "checked_in",
-      checked_in_at: nowIso,
-      ...(shouldMarkPaid ? { payment_status: "paid" } : {})
+      payment_status: "paid",
+      checked_in_at: nowIso
     };
 
     let { data: updated, error: updateErr } = await supabase
@@ -1002,6 +1001,82 @@ export const supabaseDataService = {
       verified: true,
       booking: normalizeBookingRecord(updated, { maskPin: true })
     };
+  },
+
+  /**
+   * Top Quick Check-In: searches active incoming host bookings matching the 4-digit Gate PIN
+   */
+  async verifyHostGatePinByCode(enteredPin) {
+    if (!isSupabaseConfigured) return null;
+    const authUser = await requireActiveSupabaseUser();
+
+    const cleanPin = sanitizeText(String(enteredPin || ""), { maxLength: 8 }).trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      throw new Error("No active booking matches that PIN");
+    }
+
+    const rpcRes = await supabase.rpc("verify_host_gate_pin", {
+      p_pin: cleanPin
+    });
+
+    if (!rpcRes.error && rpcRes.data) {
+      if (!rpcRes.data.verified) {
+        throw new Error(rpcRes.data.message || "No active booking matches that PIN");
+      }
+      return {
+        verified: true,
+        booking: normalizeBookingRecord(rpcRes.data.booking, { maskPin: true })
+      };
+    }
+
+    if (
+      rpcRes.error &&
+      rpcRes.error.code !== "PGRST202" &&
+      rpcRes.error.code !== "42883" &&
+      !/Could not find the function/i.test(rpcRes.error.message || "")
+    ) {
+      throw new Error(rpcRes.error.message || "Unable to verify Gate PIN.");
+    }
+
+    // Fallback when verify_host_gate_pin RPC has not yet been applied
+    const { data: hostListings } = await supabase
+      .from("listings")
+      .select("id")
+      .or(`host_id.eq.${authUser.id},user_id.eq.${authUser.id}`);
+
+    const hostListingIds = (Array.isArray(hostListings) ? hostListings : []).map((l) => String(l.id));
+    if (hostListingIds.length === 0) {
+      throw new Error("No active booking matches that PIN");
+    }
+
+    const { data: candidateBookings, error: queryErr } = await supabase
+      .from("bookings")
+      .select("*")
+      .in("listing_id", hostListingIds);
+
+    let candidates = Array.isArray(candidateBookings) ? candidateBookings : [];
+    if (queryErr || candidates.length === 0) {
+      const spotRes = await supabase
+        .from("bookings")
+        .select("*")
+        .in("spot_id", hostListingIds);
+      if (Array.isArray(spotRes.data)) {
+        candidates = spotRes.data;
+      }
+    }
+
+    const match = candidates.find((row) => {
+      const normStatus = String(row.status || "").trim().toLowerCase();
+      if (normStatus === "checked_in" || normStatus === "cancelled") return false;
+      const rowPin = String(row.gate_pin ?? row.pin_code ?? deriveGatePinFromId(row.id)).trim();
+      return rowPin === cleanPin;
+    });
+
+    if (!match) {
+      throw new Error("No active booking matches that PIN");
+    }
+
+    return this.verifyBookingGatePin(match.id, cleanPin);
   },
 
   /**
