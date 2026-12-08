@@ -28,19 +28,27 @@ $$;
 revoke all on function public.is_admin() from public;
 grant execute on function public.is_admin() to anon, authenticated, service_role;
 
--- Harden role escalation trigger with explicit search_path and safe admin/service check
+-- Harden role escalation trigger (SECURITY INVOKER so current_user is never shadowed by definer)
 create or replace function public.prevent_profile_role_escalation()
 returns trigger
 language plpgsql
-security definer
 set search_path = public
 as $$
+declare
+  v_is_privileged_sql boolean := (
+    coalesce(auth.role(), '') = 'service_role'
+    or (auth.role() is null and current_user in ('postgres', 'supabase_admin'))
+  );
 begin
-  if (new.role is distinct from old.role)
-     and coalesce(auth.role(), '') != 'service_role'
-     and current_user not in ('postgres', 'supabase_admin') then
-    raise exception 'Security Violation: Profile role cannot be changed directly.'
-      using errcode = '42501';
+  if not v_is_privileged_sql then
+    if new.role is distinct from old.role then
+      raise exception 'Security Violation: Profile role cannot be changed directly.'
+        using errcode = '42501';
+    end if;
+    if new.id is distinct from old.id or new.legacy_user_id is distinct from old.legacy_user_id then
+      raise exception 'Security Violation: Protected profile identity fields are immutable.'
+        using errcode = '42501';
+    end if;
   end if;
   new.updated_at := now();
   return new;
@@ -202,10 +210,36 @@ create policy "Users can delete own listings"
     or public.is_admin()
   );
 
+create or replace function public.protect_listing_ownership()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.role() != 'service_role' and not public.is_admin() then
+    if new.host_id is distinct from old.host_id or new.user_id is distinct from old.user_id then
+      raise exception 'Security Violation: Listing ownership cannot be reassigned.'
+        using errcode = '42501';
+    end if;
+    if new.created_at is distinct from old.created_at then
+      new.created_at := old.created_at;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_listing_ownership on public.listings;
+create trigger trg_protect_listing_ownership
+  before update on public.listings
+  for each row
+  execute function public.protect_listing_ownership();
+
 -- =============================================================================
--- 4. MESSAGES RLS HARDENING (PREVENT SENDER_ID NULL & OWNER IMPERSONATION)
+-- 4. MESSAGES RLS HARDENING (PREVENT SENDER_ID NULL, CROSS-DRIVER READS & IMPERSONATION)
 -- =============================================================================
 
+alter table public.messages add column if not exists recipient_id uuid references auth.users(id) on delete set null;
 alter table public.messages enable row level security;
 
 drop policy if exists "Participants read messages" on public.messages;
@@ -214,8 +248,13 @@ create policy "Participants read messages"
   for select
   using (
     auth.uid() = sender_id
+    or auth.uid() = recipient_id
     or listing_id in (select id::text from public.listings where coalesce(host_id, user_id) = auth.uid())
-    or listing_id in (select coalesce(spot_id, listing_id) from public.bookings where user_id = auth.uid())
+    or (
+      sender = 'owner'
+      and recipient_id is null
+      and listing_id in (select coalesce(spot_id, listing_id) from public.bookings where user_id = auth.uid())
+    )
     or public.is_admin()
   );
 
@@ -300,6 +339,184 @@ create policy "Users can update own bookings"
     public.is_admin()
     or (auth.uid() = user_id and status = 'cancelled')
   );
+
+create or replace function public.protect_booking_insert()
+returns trigger
+language plpgsql
+set search_path = public, extensions
+as $$
+declare
+  v_listing record;
+  v_rand_bytes bytea;
+  v_target_spot text;
+  v_base_hourly numeric;
+  v_multiplier numeric := 1.0;
+  v_effective_hourly numeric;
+  v_plan text;
+  v_rental numeric;
+  v_fee numeric;
+  v_gst numeric;
+begin
+  -- Trusted RPC & backend service paths explicitly mark this transaction-local GUC
+  if (
+    auth.role() = 'service_role'
+    or public.is_admin()
+    or (
+      current_user not in ('anon', 'authenticated')
+      and coalesce(current_setting('app.internal_booking_rpc', true), '') = '1'
+    )
+  ) then
+    return new;
+  end if;
+
+  if auth.uid() is null or new.user_id is distinct from auth.uid() then
+    raise exception 'Authentication required for booking creation.'
+      using errcode = '42501';
+  end if;
+
+  v_target_spot := trim(coalesce(new.spot_id, new.listing_id, ''));
+  if v_target_spot = '' or length(v_target_spot) > 96 then
+    raise exception 'Valid parking space ID is required.'
+      using errcode = '22023';
+  end if;
+
+  -- Block direct tampering with check-in state, PIN, or settled payment state
+  new.status := 'confirmed';
+  new.checked_in_at := null;
+  new.checked_in_by := null;
+  new.pin_attempts := 0;
+  new.payment_method := case
+    when coalesce(new.payment_method, 'pay_at_location') in ('upi', 'pay_at_location')
+      then new.payment_method
+    else 'pay_at_location'
+  end;
+  new.payment_status := case
+    when new.payment_method = 'upi' then 'pending_verification'
+    else 'pending_at_gate'
+  end;
+
+  -- Server-generated CSPRNG 4-digit Gate PIN overwrites any client-supplied PIN
+  v_rand_bytes := gen_random_bytes(2);
+  new.gate_pin := lpad((1000 + (((get_byte(v_rand_bytes, 0) * 256) + get_byte(v_rand_bytes, 1)) % 9000))::text, 4, '0');
+
+  -- Recalculate pricing when booking targets a real persisted listing
+  select hourly_rate, daily_rate, monthly_rate, is_available, status
+  into v_listing
+  from public.listings
+  where id::text = v_target_spot
+  limit 1;
+
+  v_plan := lower(coalesce(new.rental_plan, new.rental_mode, 'hourly'));
+  v_multiplier := case coalesce(new.vehicle_type, 'four_wheeler')
+    when 'suv' then 1.25
+    when 'two_wheeler' then 0.45
+    when 'ev' then 1.15
+    else 1.0
+  end;
+
+  if found then
+    if coalesce(v_listing.is_available, true) = false or coalesce(v_listing.status, 'active') = 'inactive' then
+      raise exception 'This parking space is currently unavailable.'
+        using errcode = 'P0001';
+    end if;
+    v_base_hourly := greatest(20, least(50000, coalesce(v_listing.hourly_rate, 50)));
+    v_effective_hourly := round(v_base_hourly * v_multiplier);
+    if v_plan = 'daily' and v_listing.daily_rate is not null then
+      v_rental := round(greatest(20, v_listing.daily_rate));
+    elsif v_plan = 'monthly' and v_listing.monthly_rate is not null then
+      v_rental := round(greatest(20, v_listing.monthly_rate));
+    else
+      v_rental := round(v_effective_hourly * greatest(0.5, least(720, coalesce(new.duration_hours, 1))));
+    end if;
+    v_fee := round(v_rental * 0.12);
+    v_gst := case when v_fee > 0 then greatest(1, round(v_fee * 0.18)) else 0 end;
+    new.hourly_rate := v_effective_hourly;
+    new.rental_amount := v_rental;
+    new.platform_fee := v_fee;
+    new.gst_amount := v_gst;
+    new.total_amount := v_rental + v_fee + v_gst;
+    new.owner_earnings := v_rental - v_fee;
+  elsif v_target_spot ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    raise exception 'Parking listing not found.'
+      using errcode = 'P0002';
+  else
+    new.total_amount := greatest(20, coalesce(new.total_amount, 50));
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_booking_insert on public.bookings;
+create trigger trg_protect_booking_insert
+  before insert on public.bookings
+  for each row
+  execute function public.protect_booking_insert();
+
+create or replace function public.protect_booking_integrity()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if (
+    auth.role() = 'service_role'
+    or public.is_admin()
+    or (
+      current_user not in ('anon', 'authenticated')
+      and coalesce(current_setting('app.internal_booking_rpc', true), '') = '1'
+    )
+  ) then
+    return new;
+  end if;
+
+  if coalesce(old.status, '') = 'checked_in' then
+    raise exception 'Security Violation: Checked-in bookings cannot be modified or cancelled.'
+      using errcode = '42501';
+  end if;
+
+  if (
+    new.user_id is distinct from old.user_id
+    or new.listing_id is distinct from old.listing_id
+    or new.spot_id is distinct from old.spot_id
+    or new.booking_date is distinct from old.booking_date
+    or new.start_time is distinct from old.start_time
+    or new.end_time is distinct from old.end_time
+    or new.duration_hours is distinct from old.duration_hours
+    or new.hourly_rate is distinct from old.hourly_rate
+    or new.rental_amount is distinct from old.rental_amount
+    or new.platform_fee is distinct from old.platform_fee
+    or new.gst_amount is distinct from old.gst_amount
+    or new.owner_earnings is distinct from old.owner_earnings
+    or new.total_amount is distinct from old.total_amount
+    or new.payment_method is distinct from old.payment_method
+    or new.payment_status is distinct from old.payment_status
+    or new.gate_pin is distinct from old.gate_pin
+    or new.checked_in_at is distinct from old.checked_in_at
+    or new.checked_in_by is distinct from old.checked_in_by
+    or new.pin_attempts is distinct from old.pin_attempts
+    or new.license_plate is distinct from old.license_plate
+    or new.vehicle_number is distinct from old.vehicle_number
+    or new.created_at is distinct from old.created_at
+  ) then
+    raise exception 'Security Violation: Booking financial, PIN, and ownership fields are immutable.'
+      using errcode = '42501';
+  end if;
+
+  if new.status is distinct from 'cancelled' then
+    raise exception 'Security Violation: Drivers may only cancel their own active booking.'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_booking_integrity on public.bookings;
+create trigger trg_protect_booking_integrity
+  before update on public.bookings
+  for each row
+  execute function public.protect_booking_integrity();
 
 create or replace function public.create_atomic_booking(
   p_spot_id text,
@@ -422,6 +639,9 @@ begin
         using errcode = 'P0001';
     end if;
     v_base_hourly := greatest(20, least(50000, coalesce(v_listing.hourly_rate, 50)));
+  elsif v_spot_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    raise exception 'Parking listing not found.'
+      using errcode = 'P0002';
   else
     v_base_hourly := greatest(20, least(50000, coalesce(p_fallback_hourly_rate, 50)));
   end if;
@@ -456,6 +676,8 @@ begin
   -- Cryptographically secure 4-digit Gate PIN via pgcrypto
   v_rand_bytes := gen_random_bytes(2);
   v_gate_pin := lpad((1000 + (((get_byte(v_rand_bytes, 0) * 256) + get_byte(v_rand_bytes, 1)) % 9000))::text, 4, '0');
+
+  perform set_config('app.internal_booking_rpc', '1', true);
 
   insert into public.bookings (
     user_id,
@@ -687,6 +909,8 @@ begin
     );
   end if;
 
+  perform set_config('app.internal_booking_rpc', '1', true);
+
   if v_pin is distinct from trim(coalesce(v_booking.gate_pin, '')) then
     update public.bookings
     set pin_attempts = coalesce(pin_attempts, 0) + 1
@@ -719,7 +943,20 @@ $$;
 revoke all on function public.verify_booking_pin(uuid, text) from public;
 grant execute on function public.verify_booking_pin(uuid, text) to authenticated;
 
--- Top Quick Check-In RPC: checks all active incoming host bookings by 4-digit PIN
+-- Brute-force tracking table for host quick Gate PIN verification (internal RPC access only)
+create table if not exists public.host_pin_attempts (
+  id bigint generated always as identity primary key,
+  host_id uuid not null,
+  attempt_at timestamptz not null default now()
+);
+
+create index if not exists idx_host_pin_attempts_host_time
+  on public.host_pin_attempts (host_id, attempt_at desc);
+
+alter table public.host_pin_attempts enable row level security;
+revoke all on table public.host_pin_attempts from public, anon, authenticated;
+
+-- Top Quick Check-In RPC: checks all active incoming host bookings by 4-digit PIN (rate-limited)
 create or replace function public.verify_host_gate_pin(
   p_pin text
 )
@@ -731,6 +968,7 @@ as $$
 declare
   v_caller_id uuid;
   v_pin text;
+  v_recent_failures integer;
   v_booking public.bookings;
   v_updated public.bookings;
 begin
@@ -740,8 +978,26 @@ begin
       using errcode = '42501';
   end if;
 
+  -- Prune stale host PIN failure logs older than 1 hour
+  delete from public.host_pin_attempts
+  where attempt_at < now() - interval '1 hour';
+
+  select count(*)
+  into v_recent_failures
+  from public.host_pin_attempts
+  where host_id = v_caller_id
+    and attempt_at >= now() - interval '15 minutes';
+
+  if v_recent_failures >= 10 then
+    return jsonb_build_object(
+      'verified', false,
+      'message', 'Too many invalid PIN attempts. Please wait 15 minutes or check in via individual booking.'
+    );
+  end if;
+
   v_pin := trim(coalesce(p_pin, ''));
   if v_pin !~ '^\d{4}$' then
+    insert into public.host_pin_attempts (host_id) values (v_caller_id);
     return jsonb_build_object(
       'verified', false,
       'message', 'No active booking matches that PIN'
@@ -761,11 +1017,15 @@ begin
   for update of b;
 
   if not found then
+    insert into public.host_pin_attempts (host_id) values (v_caller_id);
     return jsonb_build_object(
       'verified', false,
       'message', 'No active booking matches that PIN'
     );
   end if;
+
+  delete from public.host_pin_attempts where host_id = v_caller_id;
+  perform set_config('app.internal_booking_rpc', '1', true);
 
   update public.bookings
   set status = 'checked_in',

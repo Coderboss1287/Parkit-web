@@ -113,7 +113,11 @@ class RouteRequest(BaseModel):
 class TrafficAwareRouteRequest(BaseModel):
     origin: List[float] = Field(..., min_length=2, max_length=2)
     destination: List[float] = Field(..., min_length=2, max_length=2)
-    departure_time: Optional[str] = Field(default="now", max_length=40)
+    departure_time: Optional[str] = Field(
+        default="now",
+        max_length=40,
+        pattern=r"^(now|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)$",
+    )
 
     @field_validator("origin", "destination")
     @classmethod

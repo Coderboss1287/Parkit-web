@@ -31,7 +31,8 @@ export const isSupabaseConfigured = Boolean(
   supabaseUrl !== "https://placeholder.supabase.co" &&
   supabaseUrl !== "https://your-project-id.supabase.co" &&
   !supabaseUrl.includes("YOUR_SUPABASE") &&
-  !supabaseKey.includes("your-anon")
+  !supabaseKey.includes("your-anon") &&
+  !supabaseKey.startsWith("sb_secret_")
 );
 
 if (!isSupabaseConfigured) {

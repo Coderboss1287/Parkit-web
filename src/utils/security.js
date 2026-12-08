@@ -67,7 +67,7 @@ export function sanitizeImageUrl(
   if (typeof url !== "string") return fallbackUrl;
   const trimmed = url.trim();
   if (!trimmed) return fallbackUrl;
-  if (trimmed.startsWith("/") || trimmed.startsWith("./")) {
+  if ((trimmed.startsWith("/") && !trimmed.startsWith("//")) || trimmed.startsWith("./")) {
     return trimmed;
   }
   try {
@@ -145,18 +145,88 @@ export function enforceActionCooldown(actionKey, cooldownMs = 1500) {
   actionTimestamps.set(actionKey, now);
 }
 
+export function maskPhoneNumber(value) {
+  const cleaned = sanitizePhone(String(value || ""));
+  if (!cleaned) return "+91 98200 •••••";
+  if (cleaned.includes("•")) return cleaned;
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.length <= 4) return "••••••••";
+  if (cleaned.startsWith("+")) {
+    const visible = cleaned.slice(0, Math.min(8, cleaned.length - 4)).trimEnd();
+    return `${visible} •••••`;
+  }
+  return `${cleaned.slice(0, Math.max(2, Math.min(5, cleaned.length - 4)))}•••••`;
+}
+
+/**
+ * Constant-time string comparison for digest verification to limit timing side channels.
+ */
+export function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Centralized ownership authorization check for parking listings.
+ */
+export function isAuthorizedListingOwnerForUser(targetListing, actorUser, { allowAdmin = false } = {}) {
+  if (!targetListing || !actorUser?.id) return false;
+  if (allowAdmin && actorUser.role === "admin") return true;
+  return (
+    targetListing.ownerId === actorUser.id ||
+    targetListing.hostId === actorUser.id ||
+    targetListing.userId === actorUser.id ||
+    targetListing.host_id === actorUser.id ||
+    targetListing.user_id === actorUser.id ||
+    targetListing.owner?.id === actorUser.id
+  );
+}
+
+/**
+ * Centralized authorization check for cancelling a booking (booker or authorized host/admin, non-checked-in only).
+ */
+export function canUserCancelBooking(booking, parentListing, actorUser, { allowAdmin = false } = {}) {
+  if (!booking || !actorUser?.id) return false;
+  if (String(booking.status || "").toLowerCase() === "checked_in") return false;
+  if (allowAdmin && actorUser.role === "admin") return true;
+  if (booking.userId && booking.userId === actorUser.id) return true;
+  if (booking.user_id && booking.user_id === actorUser.id) return true;
+  if (!booking.userId && !booking.user_id && actorUser.email && booking.userEmail) {
+    if (booking.userEmail.toLowerCase() === actorUser.email.toLowerCase()) return true;
+  }
+  return Boolean(parentListing && isAuthorizedListingOwnerForUser(parentListing, actorUser, { allowAdmin }));
+}
+
+/**
+ * Centralized authorization check for host Gate PIN check-in (strictly listing host or admin).
+ */
+export function canUserCheckInBooking(booking, parentListing, actorUser, { allowAdmin = false } = {}) {
+  if (!booking || !actorUser?.id) return false;
+  if (allowAdmin && actorUser.role === "admin") return true;
+  if (parentListing) {
+    return isAuthorizedListingOwnerForUser(parentListing, actorUser, { allowAdmin });
+  }
+  return booking.hostId === actorUser.id || booking.ownerId === actorUser.id;
+}
+
 /**
  * Generates a cryptographically strong, unbiased 4-digit Gate PIN [1000..9999].
  */
 export function generateSecureGatePin() {
-  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+  const cryptoObj = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
+  if (cryptoObj?.getRandomValues) {
     const buf = new Uint16Array(1);
     let val;
     do {
-      window.crypto.getRandomValues(buf);
+      cryptoObj.getRandomValues(buf);
       val = buf[0];
     } while (val >= 63000); // Rejection sampling eliminates modulo bias (9000 * 7 = 63000)
     return String(1000 + (val % 9000));
   }
-  return String(Math.floor(1000 + Math.random() * 9000));
+  throw new Error("Cryptographically secure random generator is unavailable.");
 }

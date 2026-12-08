@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.security import verify_api_key
 from app.schemas import RouteResponse, RouteRequest, RouteStep, TrafficAwareRouteRequest
-from app.cache import get_cached_response, set_cached_response
+from app.cache import get_cached_response, set_cached_response, check_and_increment_tomtom_quota
 from app.config import settings
 
 router = APIRouter(prefix="/v1/route", tags=["Directions & Routing Engine (Project OSRM Adapter)"])
@@ -184,6 +184,8 @@ async def post_traffic_aware_route(
                 "provider": "TomTom Routing API"
             }
         )
+
+    check_and_increment_tomtom_quota(settings.MAX_TOMTOM_REQUESTS_PER_DAY)
 
     # If TomTom API key is provided
     s_lat, s_lon = req.origin[0], req.origin[1]

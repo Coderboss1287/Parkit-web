@@ -1,11 +1,10 @@
-import datetime
 import re
 import httpx
 from fastapi import APIRouter, Depends, Path, Query, HTTPException, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.cache import get_cached_response, set_cached_response
+from app.cache import get_cached_response, set_cached_response, check_and_increment_tomtom_quota
 from app.security import verify_api_key
 from app.schemas import TrafficIncidentsResponse
 from app.config import settings
@@ -13,29 +12,18 @@ from app.config import settings
 router = APIRouter(prefix="/v1/traffic", tags=["Live Traffic Engine (TomTom Adapter)"])
 
 BBOX_REGEX = re.compile(r"^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$")
-_tomtom_quota_tracker = {"date": None, "count": 0}
-
-
-def _check_and_increment_tomtom_quota():
-    today = datetime.date.today().isoformat()
-    if _tomtom_quota_tracker["date"] != today:
-        _tomtom_quota_tracker["date"] = today
-        _tomtom_quota_tracker["count"] = 0
-    if _tomtom_quota_tracker["count"] >= settings.MAX_TOMTOM_REQUESTS_PER_DAY:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Daily external traffic API quota reached. Please try again tomorrow."
-        )
-    _tomtom_quota_tracker["count"] += 1
 
 
 @router.get("/flow/{z}/{x}/{y}")
 async def get_traffic_flow_tile(
     z: int = Path(..., ge=0, le=22),
-    x: int = Path(..., ge=0),
-    y: int = Path(..., ge=0),
+    x: int = Path(..., ge=0, le=4194303),
+    y: int = Path(..., ge=0, le=4194303),
     _=Depends(verify_api_key)
 ):
+    max_tile_index = (1 << z) - 1
+    if x > max_tile_index or y > max_tile_index:
+        raise HTTPException(status_code=400, detail="Tile coordinates out of range for zoom level")
     if not settings.TOMTOM_API_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -46,7 +34,7 @@ async def get_traffic_flow_tile(
             }
         )
 
-    _check_and_increment_tomtom_quota()
+    check_and_increment_tomtom_quota(settings.MAX_TOMTOM_REQUESTS_PER_DAY)
     url = f"https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png"
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
@@ -63,8 +51,15 @@ async def get_traffic_incidents(
     db: Session = Depends(get_db),
     _=Depends(verify_api_key)
 ):
-    if not BBOX_REGEX.match(bbox.strip()):
+    clean_bbox = bbox.strip()
+    if not BBOX_REGEX.match(clean_bbox):
         raise HTTPException(status_code=400, detail="Invalid bbox format. Expected minLon,minLat,maxLon,maxLat")
+
+    min_lon, min_lat, max_lon, max_lat = [float(part) for part in clean_bbox.split(",")]
+    if not (-180.0 <= min_lon < max_lon <= 180.0 and -90.0 <= min_lat < max_lat <= 90.0):
+        raise HTTPException(status_code=400, detail="Bounding box coordinates out of valid geographic bounds")
+    if (max_lon - min_lon) > 10.0 or (max_lat - min_lat) > 10.0:
+        raise HTTPException(status_code=400, detail="Bounding box span cannot exceed 10 degrees")
 
     if not settings.TOMTOM_API_KEY:
         raise HTTPException(
@@ -81,7 +76,7 @@ async def get_traffic_incidents(
     if cached is not None:
         return cached
 
-    _check_and_increment_tomtom_quota()
+    check_and_increment_tomtom_quota(settings.MAX_TOMTOM_REQUESTS_PER_DAY)
     url = "https://api.tomtom.com/traffic/services/5/incidentDetails"
     params = {
         "key": settings.TOMTOM_API_KEY,

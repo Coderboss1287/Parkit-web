@@ -48,6 +48,10 @@ export default defineConfig(({ mode }) => {
     cleanEnvVar(process.env.SUPABASE_ANON_KEY) ||
     cleanEnvVar(env.SUPABASE_ANON_KEY);
 
+  if (resolvedSupabaseAnonKey.startsWith("sb_secret_")) {
+    throw new Error("Refusing to bundle SUPABASE_SECRET_KEY (sb_secret_*) into frontend assets.");
+  }
+
   const rawApiUrl =
     cleanEnvVar(process.env.VITE_ATLAS_API_URL) ||
     cleanEnvVar(env.VITE_ATLAS_API_URL);

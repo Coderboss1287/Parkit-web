@@ -12,9 +12,9 @@ router = APIRouter(prefix="/v1/geocode", tags=["Geocoding Engine (Nominatim Adap
 
 @router.get("/search", response_model=List[GeocodeResult])
 async def search_geocode(
-    q: str = Query(..., min_length=1, description="Address, locality, or landmark to geocode"),
+    q: str = Query(..., min_length=1, max_length=160, description="Address, locality, or landmark to geocode"),
     limit: int = Query(5, ge=1, le=20),
-    country_codes: Optional[str] = Query("in", description="Country codes (e.g. 'in')"),
+    country_codes: Optional[str] = Query("in", max_length=20, pattern=r"^[a-zA-Z,]+$", description="Country codes (e.g. 'in')"),
     db: Session = Depends(get_db),
     _=Depends(verify_api_key)
 ):

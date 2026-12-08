@@ -15,7 +15,10 @@ import {
   isValidCoordinate,
   clampNumber,
   enforceActionCooldown,
-  generateSecureGatePin
+  generateSecureGatePin,
+  isAuthorizedListingOwnerForUser,
+  canUserCancelBooking,
+  canUserCheckInBooking
 } from "../utils/security";
 import {
   STORAGE_KEYS_NAV,
@@ -728,19 +731,10 @@ export function AppProvider({ children }) {
     return user;
   };
 
-  const isAuthorizedListingOwner = (targetListing, verifiedUser) => {
-    if (!targetListing || !verifiedUser?.id) return false;
-    const isAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
-    return (
-      targetListing.ownerId === verifiedUser.id ||
-      targetListing.hostId === verifiedUser.id ||
-      targetListing.userId === verifiedUser.id ||
-      targetListing.host_id === verifiedUser.id ||
-      targetListing.user_id === verifiedUser.id ||
-      targetListing.owner?.id === verifiedUser.id ||
-      isAdmin
-    );
-  };
+  const isAuthorizedListingOwner = (targetListing, verifiedUser) =>
+    isAuthorizedListingOwnerForUser(targetListing, verifiedUser, {
+      allowAdmin: Boolean(auth?.isSupabaseConfigured && user?.role === "admin")
+    });
 
   const logout = async () => {
     if (auth?.isSupabaseConfigured) {
@@ -1076,13 +1070,9 @@ export function AppProvider({ children }) {
     }
 
     const parentListing = listings.find((l) => l.id === targetBooking.listingId);
-    const isOwnerOrBooker =
-      targetBooking.userId === verifiedUser.id ||
-      targetBooking.userEmail?.toLowerCase() === verifiedUser.email?.toLowerCase() ||
-      (parentListing && isAuthorizedListingOwner(parentListing, verifiedUser));
-
-    if (!isOwnerOrBooker) {
-      throw new Error("Unauthorized: You can only cancel your own reservations.");
+    const allowAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
+    if (!canUserCancelBooking(targetBooking, parentListing, verifiedUser, { allowAdmin })) {
+      throw new Error("Unauthorized: You can only cancel your own active reservations.");
     }
 
     const prevBookings = bookings;
@@ -1121,7 +1111,8 @@ export function AppProvider({ children }) {
     const parentListing = listings.find(
       (l) => String(l.id) === String(targetBooking.spotId ?? targetBooking.listingId ?? "")
     );
-    if (parentListing && !isAuthorizedListingOwner(parentListing, verifiedUser)) {
+    const allowAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
+    if (!canUserCheckInBooking(targetBooking, parentListing, verifiedUser, { allowAdmin })) {
       throw new Error("Unauthorized: Only the space host can check in this booking.");
     }
 
@@ -1174,30 +1165,6 @@ export function AppProvider({ children }) {
       throw new Error("No active booking matches that PIN");
     }
 
-    const hostListingIds = new Set(
-      listings
-        .filter((l) => isAuthorizedListingOwner(l, verifiedUser))
-        .map((l) => String(l.id))
-    );
-
-    const localMatch = bookings.find((b) => {
-      const normStatus = String(b.status || "").trim().toLowerCase();
-      if (normStatus === "checked_in" || normStatus === "cancelled") return false;
-      const targetId = String(b.spotId ?? b.listingId ?? "");
-      const belongsToHost =
-        hostListingIds.has(targetId) ||
-        b.hostId === verifiedUser.id ||
-        b.ownerId === verifiedUser.id ||
-        user?.role === "admin";
-      if (!belongsToHost) return false;
-      const candidatePin = String(b.gatePin || b.pinCode || "").trim();
-      return Boolean(candidatePin && candidatePin === cleanPin);
-    });
-
-    if (localMatch) {
-      return verifyBookingGatePin(localMatch.id, cleanPin);
-    }
-
     if (auth?.isSupabaseConfigured) {
       const res = await supabaseDataService.verifyHostGatePinByCode(cleanPin);
       if (res?.verified && res.booking) {
@@ -1215,6 +1182,30 @@ export function AppProvider({ children }) {
         });
         return checkedBooking;
       }
+      throw new Error("No active booking matches that PIN");
+    }
+
+    const hostListingIds = new Set(
+      listings
+        .filter((l) => isAuthorizedListingOwner(l, verifiedUser))
+        .map((l) => String(l.id))
+    );
+
+    const localMatch = bookings.find((b) => {
+      const normStatus = String(b.status || "").trim().toLowerCase();
+      if (normStatus === "checked_in" || normStatus === "cancelled") return false;
+      const targetId = String(b.spotId ?? b.listingId ?? "");
+      const belongsToHost =
+        hostListingIds.has(targetId) ||
+        b.hostId === verifiedUser.id ||
+        b.ownerId === verifiedUser.id;
+      if (!belongsToHost) return false;
+      const candidatePin = String(b.gatePin || b.pinCode || "").trim();
+      return Boolean(candidatePin && candidatePin === cleanPin);
+    });
+
+    if (localMatch) {
+      return verifyBookingGatePin(localMatch.id, cleanPin);
     }
 
     throw new Error("No active booking matches that PIN");

@@ -8,7 +8,8 @@
 import {
   sanitizeText,
   isValidCoordinate,
-  isAllowedBackendOrigin
+  isAllowedBackendOrigin,
+  constantTimeEqual
 } from "../utils/security";
 
 const DEFAULT_API_URL = isAllowedBackendOrigin(import.meta.env.VITE_ATLAS_API_URL)
@@ -501,14 +502,14 @@ async function verifyPasswordWebCrypto(plainPassword, storedHash) {
       const calcHashHex = Array.from(new Uint8Array(derivedBits))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-      return calcHashHex === expectedHashHex;
+      return constantTimeEqual(calcHashHex, expectedHashHex);
     } else {
       const enc = new TextEncoder();
       const hashBuffer = await window.crypto.subtle.digest("SHA-256", enc.encode(plainPassword));
       const calcHex = Array.from(new Uint8Array(hashBuffer))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-      return calcHex === storedHash;
+      return constantTimeEqual(calcHex, storedHash);
     }
   } catch {
     return false;

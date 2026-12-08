@@ -65,8 +65,7 @@ async def get_nearby_places(
     rad = int(radius)
     subqueries = []
     for k, v in rules:
-        subqueries.append(f'node["{k}"="{v}"](around:{rad},{lat},{lon});')
-        subqueries.append(f'way["{k}"="{v}"](around:{rad},{lat},{lon});')
+        subqueries.append(f'nwr["{k}"="{v}"](around:{rad},{lat},{lon});')
 
     overpass_ql = f"[out:json][timeout:15];({' '.join(subqueries)});out center {limit};"
 

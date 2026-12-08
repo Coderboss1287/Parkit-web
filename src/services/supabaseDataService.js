@@ -15,7 +15,8 @@ import {
   sanitizeVehiclePlate,
   isValidCoordinate,
   clampNumber,
-  generateSecureGatePin
+  generateSecureGatePin,
+  maskPhoneNumber
 } from "../utils/security";
 
 const AMENITY_TAG_MAP = [
@@ -83,7 +84,7 @@ function buildListingFeatures({ schedule = {}, ownerName = "", ownerPhone = "", 
     next.push(`__meta:owner_name:${sanitizeText(ownerName, { maxLength: 80 })}`);
   }
   if (ownerPhone) {
-    next.push(`__meta:owner_phone:${sanitizeText(ownerPhone, { maxLength: 32 })}`);
+    next.push(`__meta:owner_phone:${sanitizeText(maskPhoneNumber(ownerPhone), { maxLength: 32 })}`);
   }
   if (spatialCell?.cellId) {
     next.push(`__meta:spatial_cell:${sanitizeText(spatialCell.cellId, { maxLength: 64 })}`);
@@ -137,12 +138,15 @@ function parseListingMetadata(row, lat, lng) {
   const rawOwner = row.owner && typeof row.owner === "object" ? row.owner : null;
   const ownerName = sanitizeText(rawOwner?.name || metaMap.owner_name || "Verified Host", { maxLength: 80 });
   const rawPhone = sanitizeText(rawOwner?.phone || metaMap.owner_phone || "+91 98200 •••••", { maxLength: 32 });
-  const owner = rawOwner || {
-    id: resolvedOwnerId,
-    name: ownerName,
-    type: "Verified Owner",
-    phone: rawPhone,
-    maskedPhone: rawPhone.includes("•") ? rawPhone : `${rawPhone.slice(0, 8)}•••••`,
+  const maskedPhone = maskPhoneNumber(rawPhone);
+  const owner = rawOwner
+    ? { ...rawOwner, phone: maskedPhone, maskedPhone }
+    : {
+        id: resolvedOwnerId,
+        name: ownerName,
+        type: "Verified Owner",
+        phone: maskedPhone,
+        maskedPhone,
     verified: true,
     responseRate: "100%",
     responseTime: "< 5 mins"
@@ -166,15 +170,6 @@ function computeEndTimeFromStartAndDuration(startTime = "10:00", durationHours =
   const safeH = Number.isFinite(startH) ? startH : 10;
   const endH = Math.min(23, safeH + Math.max(1, Math.ceil(hrs)));
   return `${String(endH).padStart(2, "0")}:${startM}`;
-}
-
-function deriveGatePinFromId(bookingId) {
-  const src = String(bookingId || "0000");
-  let hash = 0;
-  for (let i = 0; i < src.length; i += 1) {
-    hash = (hash * 31 + src.charCodeAt(i)) % 9000;
-  }
-  return String(1000 + Math.abs(hash));
 }
 
 function normalizeListingRecord(row) {
@@ -295,9 +290,8 @@ function normalizeBookingRecord(row, { maskPin = false } = {}) {
     row.payment_status ??
     row.paymentStatus ??
     (paymentMethod === "upi" ? "pending_verification" : "pending_at_gate");
-  const resolvedGatePin = maskPin
-    ? null
-    : String(row.gate_pin ?? row.gatePin ?? row.pin_code ?? row.pinCode ?? deriveGatePinFromId(row.id));
+  const rawPin = row.gate_pin ?? row.gatePin ?? row.pin_code ?? row.pinCode ?? null;
+  const resolvedGatePin = maskPin || !rawPin ? null : String(rawPin);
   const resolvedPlate = sanitizeVehiclePlate(
     row.license_plate ?? row.licensePlate ?? row.vehicle_number ?? row.vehicleNumber ?? ""
   );
@@ -497,7 +491,8 @@ export const supabaseDataService = {
         userProfile?.name || authUser.user_metadata?.full_name || "Verified Host",
         { maxLength: 80 }
       );
-      const ownerPhone = userProfile?.phone || "+91 98200 •••••";
+      // Never write raw unmasked host phone PII into publicly readable listings metadata
+      const ownerPhone = maskPhoneNumber(userProfile?.phone);
 
       const cleanCategory = sanitizeText(listingData.category || "commercial", { maxLength: 32 });
       const amenities = buildListingAmenities(listingData);
@@ -675,16 +670,24 @@ export const supabaseDataService = {
           hostRpcRes.error.code === "42883" ||
           /Could not find the function/i.test(hostRpcRes.error.message || ""))
       ) {
-        const legacyHostRes = await supabase
-          .from("bookings")
-          .select(
-            "id, user_id, listing_id, spot_id, spot_name, spot_title, spot_address, rental_mode, rental_plan, booking_date, start_time, end_time, duration_hours, total_amount, status, payment_method, payment_status, transaction_id, vehicle_type, vehicle_number, license_plate, checked_in_at, created_at"
-          )
-          .neq("user_id", targetUserId)
-          .order("created_at", { ascending: false });
+        const { data: ownListings } = await supabase
+          .from("listings")
+          .select("id")
+          .or(`host_id.eq.${targetUserId},user_id.eq.${targetUserId}`);
 
-        if (!legacyHostRes.error && Array.isArray(legacyHostRes.data)) {
-          hostRows = legacyHostRes.data;
+        const ownListingIds = (Array.isArray(ownListings) ? ownListings : []).map((l) => String(l.id));
+        if (ownListingIds.length > 0) {
+          const legacyHostRes = await supabase
+            .from("bookings")
+            .select(
+              "id, user_id, listing_id, spot_id, spot_name, spot_title, spot_address, rental_mode, rental_plan, booking_date, start_time, end_time, duration_hours, total_amount, status, payment_method, payment_status, transaction_id, vehicle_type, vehicle_number, license_plate, checked_in_at, created_at"
+            )
+            .in("listing_id", ownListingIds)
+            .order("created_at", { ascending: false });
+
+          if (!legacyHostRes.error && Array.isArray(legacyHostRes.data)) {
+            hostRows = legacyHostRes.data;
+          }
         }
       }
 
@@ -910,16 +913,21 @@ export const supabaseDataService = {
    */
   async cancelBooking(id) {
     if (!isSupabaseConfigured) return null;
-    await requireActiveSupabaseUser();
+    const authUser = await requireActiveSupabaseUser();
 
     const { data, error } = await supabase
       .from("bookings")
       .update({ status: "cancelled" })
       .eq("id", id)
+      .eq("user_id", authUser.id)
+      .neq("status", "checked_in")
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) throw new Error(error.message);
+    if (!data) {
+      throw new Error("Booking not found, already checked in, or unauthorized.");
+    }
     return normalizeBookingRecord(data);
   },
 
@@ -972,8 +980,9 @@ export const supabaseDataService = {
       throw new Error("Booking not found or access denied.");
     }
 
-    const expectedPin = String(row.gate_pin ?? row.pin_code ?? deriveGatePinFromId(row.id)).trim();
-    if (cleanPin !== expectedPin) {
+    const rawRowPin = row.gate_pin ?? row.pin_code ?? null;
+    const expectedPin = rawRowPin ? String(rawRowPin).trim() : "";
+    if (!expectedPin || cleanPin !== expectedPin) {
       throw new Error("Invalid Gate PIN");
     }
 
@@ -1078,8 +1087,9 @@ export const supabaseDataService = {
     const match = candidates.find((row) => {
       const normStatus = String(row.status || "").trim().toLowerCase();
       if (normStatus === "checked_in" || normStatus === "cancelled") return false;
-      const rowPin = String(row.gate_pin ?? row.pin_code ?? deriveGatePinFromId(row.id)).trim();
-      return rowPin === cleanPin;
+      const rawPin = row.gate_pin ?? row.pin_code ?? null;
+      const rowPin = rawPin ? String(rawPin).trim() : "";
+      return Boolean(rowPin && rowPin === cleanPin);
     });
 
     if (!match) {

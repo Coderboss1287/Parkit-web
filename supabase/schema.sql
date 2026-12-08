@@ -52,11 +52,31 @@ create index if not exists idx_profiles_role on public.profiles(role);
 -- Enable Row Level Security (RLS) on Profiles
 alter table public.profiles enable row level security;
 
--- Policy: Anyone can view public host/driver profile names
+-- Helper: Non-recursive SECURITY DEFINER admin check
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  );
+$$;
+
+revoke all on function public.is_admin() from public;
+grant execute on function public.is_admin() to anon, authenticated, service_role;
+
+-- Policy: Users can read their own profile (or admin reads profiles) — prevents email/phone scraping
 drop policy if exists "Profiles are publicly readable" on public.profiles;
-create policy "Profiles are publicly readable"
+drop policy if exists "Users can view own profile" on public.profiles;
+create policy "Users can view own profile"
   on public.profiles for select
-  using (true);
+  using (
+    auth.uid() = id or public.is_admin()
+  );
 
 -- Policy: Users can only update their own profile name and mobile number
 drop policy if exists "Users can update own profile" on public.profiles;
@@ -65,16 +85,27 @@ create policy "Users can update own profile"
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
--- Trigger: Strictly prevent role escalation
+-- Trigger: Strictly prevent role escalation (SECURITY INVOKER so auth context stays unshadowed)
 create or replace function public.prevent_profile_role_escalation()
 returns trigger
 language plpgsql
-security definer
+set search_path = public
 as $$
+declare
+  v_is_privileged_sql boolean := (
+    coalesce(auth.role(), '') = 'service_role'
+    or (auth.role() is null and current_user in ('postgres', 'supabase_admin'))
+  );
 begin
-  if (new.role is distinct from old.role) and (auth.role() is null or auth.role() != 'service_role') then
-    raise exception 'Security Violation: Profile role cannot be changed directly.'
-      using errcode = '42501';
+  if not v_is_privileged_sql then
+    if new.role is distinct from old.role then
+      raise exception 'Security Violation: Profile role cannot be changed directly.'
+        using errcode = '42501';
+    end if;
+    if new.id is distinct from old.id or new.legacy_user_id is distinct from old.legacy_user_id then
+      raise exception 'Security Violation: Protected profile identity fields are immutable.'
+        using errcode = '42501';
+    end if;
   end if;
   new.updated_at := now();
   return new;
@@ -120,7 +151,7 @@ begin
     assigned_name := coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', 'PARKIT User');
     assigned_phone := new.raw_user_meta_data->>'mobile_number';
     assigned_role := coalesce(new.raw_user_meta_data->>'role', 'driver');
-    if assigned_role not in ('driver', 'owner', 'admin') then
+    if assigned_role not in ('driver', 'owner') then
       assigned_role := 'driver';
     end if;
   end if;
@@ -207,12 +238,21 @@ create policy "Anyone can view listings"
 drop policy if exists "Authenticated users can insert listings" on public.listings;
 create policy "Authenticated users can insert listings"
   on public.listings for insert
-  with check (auth.uid() is not null);
+  with check (
+    auth.uid() is not null and
+    coalesce(host_id, user_id) = auth.uid() and
+    (host_id is null or host_id = auth.uid()) and
+    (user_id is null or user_id = auth.uid())
+  );
 
 drop policy if exists "Users can update own listings" on public.listings;
 create policy "Users can update own listings"
   on public.listings for update
   using (
+    auth.uid() = coalesce(host_id, user_id) or
+    exists (select 1 from public.profiles where id = auth.uid() and role = 'admin')
+  )
+  with check (
     auth.uid() = coalesce(host_id, user_id) or
     exists (select 1 from public.profiles where id = auth.uid() and role = 'admin')
   );
@@ -263,12 +303,23 @@ create policy "Users can view own bookings"
 drop policy if exists "Users can insert own bookings" on public.bookings;
 create policy "Users can insert own bookings"
   on public.bookings for insert
-  with check (auth.uid() = user_id);
+  with check (
+    auth.uid() = user_id and
+    coalesce(payment_status, 'pending_at_gate') in ('pending_at_gate', 'pending_verification', 'unpaid') and
+    total_amount >= 0
+  );
 
 drop policy if exists "Users can update own bookings" on public.bookings;
 create policy "Users can update own bookings"
   on public.bookings for update
-  using (auth.uid() = user_id);
+  using (
+    auth.uid() = user_id or
+    exists (select 1 from public.profiles where id = auth.uid() and role = 'admin')
+  )
+  with check (
+    exists (select 1 from public.profiles where id = auth.uid() and role = 'admin') or
+    (auth.uid() = user_id and status = 'cancelled')
+  );
 
 -- =============================================================================
 -- 4. MESSAGES TABLE WITH SENDER AUTHENTICATION
@@ -297,17 +348,27 @@ create policy "Participants read messages"
   using (
     auth.uid() = sender_id or
     listing_id in (select id::text from public.listings where coalesce(host_id, user_id) = auth.uid()) or
-    listing_id in (select listing_id from public.bookings where user_id = auth.uid()) or
+    (sender = 'owner' and listing_id in (select listing_id from public.bookings where user_id = auth.uid())) or
     exists (select 1 from public.profiles where id = auth.uid() and role = 'admin')
   );
 
--- RLS: Only authenticated users sending as themselves can insert messages
+-- RLS: Only authenticated users sending as themselves can insert messages (hosts only for own listings)
 drop policy if exists "Authenticated users send messages" on public.messages;
 create policy "Authenticated users send messages"
   on public.messages for insert
   with check (
-    auth.role() = 'authenticated' and
-    (sender_id is null or sender_id = auth.uid())
+    auth.uid() is not null and
+    sender_id = auth.uid() and
+    (
+      sender = 'customer' or
+      (
+        sender = 'owner' and
+        exists (
+          select 1 from public.listings l
+          where l.id::text = listing_id and coalesce(l.host_id, l.user_id) = auth.uid()
+        )
+      )
+    )
   );
 
 notify pgrst, 'reload schema';
