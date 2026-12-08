@@ -1,12 +1,13 @@
 name = "parkit-api"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
+workers_dev = true
 
 [[d1_databases]]
 binding = "DB"
 database_name = "parkit-db"
-database_id = "REPLACE_WITH_YOUR_D1_ID"
+database_id = "1f5b780f-c1e4-4fe0-90f4-a1da87fececc"
 
-[[r2_buckets]]
-binding = "IMAGES"
-bucket_name = "parkit-images"
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "parkit-images"
