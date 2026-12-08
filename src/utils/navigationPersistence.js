@@ -1,7 +1,6 @@
 /**
  * PARKIT — Tab, Hash & Session Navigation Persistence Helpers
- * Synchronizes active view tabs across URL hashes and sessionStorage
- * without interfering with Supabase OAuth / recovery URL fragments.
+ * Synchronizes active view tabs across URL hashes and sessionStorage.
  */
 
 export const STORAGE_KEYS_NAV = {
@@ -49,12 +48,6 @@ const HASH_TO_TAB = {
   "#workspace": "workspace"
 };
 
-export function isSupabaseAuthHash(hash = "") {
-  return /(?:access_token=|refresh_token=|error_description=|type=recovery|type=magiclink|type=signup)/i.test(
-    String(hash || "")
-  );
-}
-
 export function parseTabFromHash(hash = "") {
   const clean = String(hash || "").trim().toLowerCase().split("?")[0];
   return HASH_TO_TAB[clean] || null;
@@ -100,12 +93,10 @@ export function safeSetSessionItem(key, value) {
 export function getInitialActiveTab() {
   if (typeof window === "undefined") return "explore";
   const hash = window.location.hash || "";
-  if (!isSupabaseAuthHash(hash)) {
-    const hashTab = parseTabFromHash(hash);
-    if (hashTab) {
-      safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, hashTab);
-      return hashTab;
-    }
+  const hashTab = parseTabFromHash(hash);
+  if (hashTab) {
+    safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, hashTab);
+    return hashTab;
   }
   const savedTab = safeGetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB);
   if (savedTab && VALID_TABS.has(savedTab)) {
@@ -118,7 +109,7 @@ export function hasDeepLinkOrSavedSession() {
   if (typeof window === "undefined") return false;
   if (safeGetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN) === "true") return true;
   const hash = window.location.hash || "";
-  if (!isSupabaseAuthHash(hash) && parseTabFromHash(hash)) return true;
+  if (parseTabFromHash(hash)) return true;
   if (VALID_TABS.has(safeGetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB))) return true;
   return false;
 }
@@ -126,7 +117,6 @@ export function hasDeepLinkOrSavedSession() {
 export function syncUrlHashForTab(tab, { replace = false } = {}) {
   if (typeof window === "undefined") return;
   const currentHash = window.location.hash || "";
-  if (isSupabaseAuthHash(currentHash)) return;
   const targetHash = tabToHash(tab);
   if (currentHash.toLowerCase() === targetHash) return;
   try {

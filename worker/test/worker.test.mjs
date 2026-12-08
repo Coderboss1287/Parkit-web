@@ -1,0 +1,389 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+
+import app from "../src/index.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHEMA_SQL = fs.readFileSync(path.join(__dirname, "..", "schema.sql"), "utf8");
+
+function createSqliteD1Binding() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(SCHEMA_SQL);
+
+  const makeStmt = (sql, params = []) => ({
+    sql,
+    params,
+    bind(...bound) {
+      return makeStmt(sql, bound);
+    },
+    async first() {
+      const prepared = sqlite.prepare(sql);
+      const row = prepared.get(...params);
+      return row ?? null;
+    },
+    async all() {
+      const prepared = sqlite.prepare(sql);
+      const results = prepared.all(...params);
+      return { success: true, results };
+    },
+    async run() {
+      const prepared = sqlite.prepare(sql);
+      const info = prepared.run(...params);
+      return { success: true, meta: { changes: Number(info.changes || 0) } };
+    }
+  });
+
+  return {
+    sqlite,
+    prepare(sql) {
+      return makeStmt(sql, []);
+    },
+    async batch(statements) {
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        const out = [];
+        for (const stmt of statements) {
+          if (/^\s*select\b/i.test(stmt.sql)) {
+            out.push(await stmt.all());
+          } else {
+            out.push(await stmt.run());
+          }
+        }
+        sqlite.exec("COMMIT");
+        return out;
+      } catch (err) {
+        sqlite.exec("ROLLBACK");
+        throw err;
+      }
+    }
+  };
+}
+
+function createR2BucketBinding() {
+  const store = new Map();
+  return {
+    async put(key, value, options = {}) {
+      const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+      store.set(key, {
+        body: bytes,
+        httpMetadata: options.httpMetadata || {},
+        customMetadata: options.customMetadata || {}
+      });
+    },
+    async get(key) {
+      return store.get(key) || null;
+    }
+  };
+}
+
+function createTestEnv() {
+  return {
+    JWT_SECRET: "worker_local_test_jwt_secret_key_not_for_production_1234",
+    DB: createSqliteD1Binding(),
+    IMAGES: createR2BucketBinding()
+  };
+}
+
+async function reqJson(env, method, route, { token, body, origin } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (origin) headers.Origin = origin;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await app.fetch(
+    new Request(`https://api.parkit.test${route}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    }),
+    env
+  );
+  const data = await res.json().catch(() => null);
+  return { status: res.status, headers: res.headers, data };
+}
+
+test("Worker CORS, Fail-Closed Auth, Role Escalation Block & COPPA Age Gate", async () => {
+  const env = createTestEnv();
+
+  // Allowed origin gets CORS header; disallowed origin does not
+  const allowedCors = await reqJson(env, "GET", "/api/listings", { origin: "https://coderboss1287.github.io" });
+  assert.equal(allowedCors.status, 200);
+  assert.equal(allowedCors.headers.get("access-control-allow-origin"), "https://coderboss1287.github.io");
+
+  const localCors = await reqJson(env, "GET", "/api/listings", { origin: "http://localhost:5173" });
+  assert.equal(localCors.headers.get("access-control-allow-origin"), "http://localhost:5173");
+
+  const deniedCors = await reqJson(env, "GET", "/api/listings", { origin: "https://evil.example" });
+  assert.notEqual(deniedCors.headers.get("access-control-allow-origin"), "https://evil.example");
+  assert.notEqual(deniedCors.headers.get("access-control-allow-origin"), "*");
+
+  // Underage COPPA rejection
+  const underage = await reqJson(env, "POST", "/api/auth/signup", {
+    body: {
+      email: "kid@example.com",
+      password: "Password123!",
+      full_name: "Child User",
+      birth_date: "2018-06-01"
+    }
+  });
+  assert.equal(underage.status, 403);
+
+  // Admin role escalation attempt is clamped to 'driver'
+  const driverSignup = await reqJson(env, "POST", "/api/auth/signup", {
+    body: {
+      email: "driver@example.com",
+      password: "Password123!",
+      full_name: "Driver User",
+      role: "admin"
+    }
+  });
+  assert.equal(driverSignup.status, 201);
+  assert.equal(driverSignup.data.user.role, "driver");
+  assert.equal(driverSignup.data.user.password_hash, undefined);
+  assert.ok(driverSignup.data.token);
+
+  // Password hash in D1 is salted PBKDF2, never plaintext
+  const storedUser = await env.DB.prepare("SELECT password_hash FROM users WHERE email = ?")
+    .bind("driver@example.com")
+    .first();
+  assert.ok(storedUser.password_hash.includes(":"));
+  assert.notEqual(storedUser.password_hash, "Password123!");
+
+  // /api/auth/me requires valid bearer token and fails closed if JWT_SECRET removed
+  const meOk = await reqJson(env, "GET", "/api/auth/me", { token: driverSignup.data.token });
+  assert.equal(meOk.status, 200);
+  assert.equal(meOk.data.user.email, "driver@example.com");
+
+  const meBad = await reqJson(env, "GET", "/api/auth/me", { token: `${driverSignup.data.token}tampered` });
+  assert.equal(meBad.status, 401);
+
+  const meNoSecret = await reqJson({ ...env, JWT_SECRET: "" }, "GET", "/api/auth/me", {
+    token: driverSignup.data.token
+  });
+  assert.equal(meNoSecret.status, 503);
+
+  // Login works with valid password and rejects invalid password
+  const loginBad = await reqJson(env, "POST", "/api/auth/login", {
+    body: { email: "driver@example.com", password: "wrong-password" }
+  });
+  assert.equal(loginBad.status, 401);
+
+  const loginOk = await reqJson(env, "POST", "/api/auth/login", {
+    body: { email: "driver@example.com", password: "Password123!" }
+  });
+  assert.equal(loginOk.status, 200);
+  assert.ok(loginOk.data.token);
+});
+
+test("Worker Listings, Atomic Batch Bookings, Cross-User IDOR & PIN Verification", async () => {
+  const env = createTestEnv();
+
+  const hostRes = await reqJson(env, "POST", "/api/auth/signup", {
+    body: { email: "host-a@example.com", password: "Password123!", full_name: "Host Alice", role: "owner" }
+  });
+  const driverRes = await reqJson(env, "POST", "/api/auth/signup", {
+    body: { email: "driver-b@example.com", password: "Password123!", full_name: "Driver Bob" }
+  });
+  const outsiderRes = await reqJson(env, "POST", "/api/auth/signup", {
+    body: { email: "outsider-c@example.com", password: "Password123!", full_name: "Outsider Eve" }
+  });
+
+  const host = hostRes.data;
+  const driver = driverRes.data;
+  const outsider = outsiderRes.data;
+
+  // Spoofed host_id in POST /api/listings is ignored; JWT user.id is forced
+  const listingRes = await reqJson(env, "POST", "/api/listings", {
+    token: host.token,
+    body: {
+      host_id: outsider.user.id,
+      title: "BKC Executive Slot",
+      address: "BKC G Block, Mumbai",
+      lat: 19.0657,
+      lng: 72.8687,
+      hourly_rate: 100,
+      amenities: ["CCTV", "Covered"]
+    }
+  });
+  assert.equal(listingRes.status, 201);
+  const listing = listingRes.data.listing;
+  assert.equal(listing.host_id, host.user.id);
+
+  // Cross-user DELETE /api/listings/:id returns 403
+  const forbiddenDel = await reqJson(env, "DELETE", `/api/listings/${listing.id}`, { token: outsider.token });
+  assert.equal(forbiddenDel.status, 403);
+
+  // Driver books 2 hours while attempting to forge total_price=1 and host_id=outsider
+  const bookRes = await reqJson(env, "POST", "/api/bookings", {
+    token: driver.token,
+    body: {
+      listing_id: listing.id,
+      host_id: outsider.user.id,
+      total_price: 1,
+      start_time: "2026-12-10T10:00:00Z",
+      end_time: "2026-12-10T12:00:00Z"
+    }
+  });
+  assert.equal(bookRes.status, 201);
+  const booking = bookRes.data.booking;
+  assert.equal(booking.host_id, host.user.id);
+  assert.equal(booking.user_id, driver.user.id);
+  assert.equal(booking.total_price, 200);
+  assert.match(booking.gate_pin, /^\d{4}$/);
+
+  // Overlapping booking via env.DB.batch() is atomically blocked with 409 Conflict
+  const overlapRes = await reqJson(env, "POST", "/api/bookings", {
+    token: outsider.token,
+    body: {
+      listing_id: listing.id,
+      start_time: "2026-12-10T11:00:00Z",
+      end_time: "2026-12-10T13:00:00Z"
+    }
+  });
+  assert.equal(overlapRes.status, 409);
+
+  // Non-overlapping window succeeds
+  const adjacentRes = await reqJson(env, "POST", "/api/bookings", {
+    token: outsider.token,
+    body: {
+      listing_id: listing.id,
+      start_time: "2026-12-10T12:00:00Z",
+      end_time: "2026-12-10T13:00:00Z"
+    }
+  });
+  assert.equal(adjacentRes.status, 201);
+
+  // Host sees booking in GET /api/bookings WITHOUT raw gate_pin; Driver sees raw gate_pin
+  const hostBookings = await reqJson(env, "GET", "/api/bookings", { token: host.token });
+  assert.equal(hostBookings.status, 200);
+  const hostSeenBooking = hostBookings.data.bookings.find((b) => b.id === booking.id);
+  assert.ok(hostSeenBooking);
+  assert.equal(hostSeenBooking.gate_pin, null);
+
+  const driverBookings = await reqJson(env, "GET", "/api/bookings", { token: driver.token });
+  assert.equal(driverBookings.data.bookings.length, 1);
+  assert.equal(driverBookings.data.bookings[0].gate_pin, booking.gate_pin);
+
+  // Cross-user verify-pin blocked with 403 (driver & outsider)
+  assert.equal(
+    (await reqJson(env, "POST", `/api/bookings/${booking.id}/verify-pin`, {
+      token: driver.token,
+      body: { pin: booking.gate_pin }
+    })).status,
+    403
+  );
+  assert.equal(
+    (await reqJson(env, "POST", `/api/bookings/${booking.id}/verify-pin`, {
+      token: outsider.token,
+      body: { pin: booking.gate_pin }
+    })).status,
+    403
+  );
+
+  // Wrong PIN by host rejected with 401
+  assert.equal(
+    (await reqJson(env, "POST", `/api/bookings/${booking.id}/verify-pin`, {
+      token: host.token,
+      body: { pin: "0000" === booking.gate_pin ? "0001" : "0000" }
+    })).status,
+    401
+  );
+
+  // Valid PIN check-in by host sets checked_in_at & payment_status='paid'
+  const verifyOk = await reqJson(env, "POST", `/api/bookings/${booking.id}/verify-pin`, {
+    token: host.token,
+    body: { pin: booking.gate_pin }
+  });
+  assert.equal(verifyOk.status, 200);
+  assert.equal(verifyOk.data.verified, true);
+  assert.equal(verifyOk.data.booking.status, "checked_in");
+  assert.equal(verifyOk.data.booking.payment_status, "paid");
+  assert.ok(verifyOk.data.booking.checked_in_at);
+  assert.equal(verifyOk.data.booking.gate_pin, undefined);
+
+  // Already checked-in booking cannot be cancelled (400)
+  const cancelCheckedIn = await reqJson(env, "POST", `/api/bookings/${booking.id}/cancel`, { token: driver.token });
+  assert.equal(cancelCheckedIn.status, 400);
+
+  // Host can quick-verify active adjacent booking via verify-pin-by-code
+  const adjacentBooking = adjacentRes.data.booking;
+  const quickRes = await reqJson(env, "POST", "/api/bookings/verify-pin-by-code", {
+    token: host.token,
+    body: { pin: adjacentBooking.gate_pin }
+  });
+  assert.equal(quickRes.status, 200);
+  assert.equal(quickRes.data.verified, true);
+  assert.equal(quickRes.data.booking.id, adjacentBooking.id);
+
+  // PATCH listing blocks non-owner (403) and lets owner update hourly_rate
+  assert.equal(
+    (await reqJson(env, "PATCH", `/api/listings/${listing.id}`, {
+      token: outsider.token,
+      body: { hourly_rate: 999 }
+    })).status,
+    403
+  );
+  const patchOk = await reqJson(env, "PATCH", `/api/listings/${listing.id}`, {
+    token: host.token,
+    body: { hourly_rate: 150 }
+  });
+  assert.equal(patchOk.status, 200);
+  assert.equal(patchOk.data.listing.hourly_rate, 150);
+
+  // Owner can delete own listing
+  const ownerDel = await reqJson(env, "DELETE", `/api/listings/${listing.id}`, { token: host.token });
+  assert.equal(ownerDel.status, 200);
+  assert.equal((await reqJson(env, "GET", "/api/listings")).data.listings.length, 0);
+});
+
+test("Worker R2 Image Upload Rejects XSS/SVG and Serves Valid PNG with Safe Headers", async () => {
+  const env = createTestEnv();
+  const userRes = await reqJson(env, "POST", "/api/auth/signup", {
+    body: { email: "uploader@example.com", password: "Password123!", full_name: "Uploader" }
+  });
+  const token = userRes.data.token;
+
+  // Unauthenticated upload rejected
+  const unauthForm = new FormData();
+  unauthForm.append("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], { type: "image/png" }), "test.png");
+  const unauthRes = await app.fetch(new Request("https://api.parkit.test/api/upload", { method: "POST", body: unauthForm }), env);
+  assert.equal(unauthRes.status, 401);
+
+  // SVG / HTML payload disguised as PNG rejected via magic bytes check (415)
+  const evilForm = new FormData();
+  evilForm.append("file", new Blob(["<svg onload='alert(1)'></svg>"], { type: "image/png" }), "xss.png");
+  const evilRes = await app.fetch(
+    new Request("https://api.parkit.test/api/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: evilForm
+    }),
+    env
+  );
+  assert.equal(evilRes.status, 415);
+
+  // Valid PNG magic bytes accepted and served back securely
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const validForm = new FormData();
+  validForm.append("file", new Blob([pngBytes], { type: "image/png" }), "spot.png");
+  const uploadRes = await app.fetch(
+    new Request("https://api.parkit.test/api/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: validForm
+    }),
+    env
+  );
+  assert.equal(uploadRes.status, 201);
+  const uploadJson = await uploadRes.json();
+  assert.match(uploadJson.url, /^\/api\/images\/img-[0-9a-f-]{36}\.png$/);
+
+  const imgRes = await app.fetch(new Request(`https://api.parkit.test${uploadJson.url}`), env);
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get("content-type"), "image/png");
+  assert.equal(imgRes.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(imgRes.headers.get("content-security-policy"), "default-src 'none'");
+});

@@ -1,11 +1,16 @@
 /**
- * PARKIT — Supabase AuthContext
- * Central authentication provider with session persistence, profile sync, and RLS checks.
+ * PARKIT — Cloudflare Worker AuthContext
+ * Restores sessions via GET /api/auth/me using localStorage Bearer tokens
+ * and clears the stored token strictly on HTTP 401 responses.
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { authService } from "../services/authService";
+import {
+  apiClient,
+  isApiConfigured,
+  getStoredToken,
+  clearStoredToken
+} from "../services/apiClient";
 
 const AuthContext = createContext(null);
 
@@ -27,177 +32,138 @@ function clearStaleUserStorage() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
-  // Fetch trusted profile from Supabase PostgreSQL
-  const fetchProfile = useCallback(async (authUser) => {
-    if (!authUser || !isSupabaseConfigured) {
+  const fetchProfile = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
+      setUser(null);
       setProfile(null);
       return null;
     }
 
-    try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", authUser.id)
-        .maybeSingle();
-
-      if (error) {
-        console.warn("[Auth] Failed to load profile from database:", error.message);
-      }
-
-      if (data) {
-        setProfile(data);
-        return data;
-      }
-    } catch (err) {
-      console.warn("[Auth] Profile query exception:", err);
+    if (!isApiConfigured) {
+      return null;
     }
 
-    // Fallback to auth user metadata if database row is still synchronizing (never elevate beyond driver/owner)
-    const fallbackRole = authUser.user_metadata?.role === "owner" ? "owner" : "driver";
-    const fallbackProfile = {
-      id: authUser.id,
-      full_name: authUser.user_metadata?.full_name || "PARKIT User",
-      email: authUser.email,
-      mobile_number: authUser.user_metadata?.mobile_number || null,
-      role: fallbackRole
-    };
-    setProfile(fallbackProfile);
-    return fallbackProfile;
+    try {
+      const data = await apiClient.getMe();
+      const loadedUser = data?.user || null;
+      setUser(loadedUser);
+      setProfile(loadedUser);
+      return loadedUser;
+    } catch (err) {
+      // Clear token strictly on 401 Unauthorized; preserve token across transient network/5xx errors
+      if (err?.status === 401) {
+        clearStoredToken();
+        setUser(null);
+        setProfile(null);
+        clearStaleUserStorage();
+      }
+      return null;
+    }
   }, []);
 
-  // Listen to Supabase auth state changes and manage session lifecycle
   useEffect(() => {
     let isMounted = true;
 
-    async function initializeAuth() {
-      if (!isSupabaseConfigured) {
-        clearStaleUserStorage();
-        setSession(null);
-        setUser(null);
-        setProfile(null);
-        setLoading(false);
+    async function restoreSession() {
+      clearStaleUserStorage();
+      const token = getStoredToken();
+      if (!token) {
+        if (isMounted) {
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (!isApiConfigured) {
+        if (isMounted) {
+          setLoading(false);
+        }
         return;
       }
 
       try {
-        const { data: { session: initialSession } } = await supabase.auth.getSession();
+        const data = await apiClient.getMe();
+        const loadedUser = data?.user || null;
         if (isMounted) {
-          setSession(initialSession || null);
-          setUser(initialSession?.user || null);
-          if (initialSession?.user) {
-            await fetchProfile(initialSession.user);
-          } else {
-            setProfile(null);
-            clearStaleUserStorage();
-          }
+          setUser(loadedUser);
+          setProfile(loadedUser);
         }
       } catch (err) {
-        console.error("[Auth] Initial session check error:", err);
-        if (isMounted) {
-          setSession(null);
-          setUser(null);
-          setProfile(null);
+        // Clear stored token strictly on HTTP 401
+        if (err?.status === 401) {
+          clearStoredToken();
           clearStaleUserStorage();
+          if (isMounted) {
+            setUser(null);
+            setProfile(null);
+          }
         }
       } finally {
         if (isMounted) setLoading(false);
       }
     }
 
-    initializeAuth();
+    restoreSession();
 
-    // Single onAuthStateChange subscription
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, currentSession) => {
-      if (!isMounted) return;
-
-      const sessionUser = currentSession?.user || null;
-      setSession(currentSession || null);
-      setUser(sessionUser);
-
-      if (event === "PASSWORD_RECOVERY") {
-        setIsPasswordRecovery(true);
-      }
-
-      if (sessionUser) {
-        if (
-          event === "SIGNED_IN" ||
-          event === "INITIAL_SESSION" ||
-          event === "TOKEN_REFRESHED" ||
-          event === "USER_UPDATED"
-        ) {
-          await fetchProfile(sessionUser);
-        }
-      } else {
-        setProfile(null);
-        clearStaleUserStorage();
-        if (event === "SIGNED_OUT") {
-          setIsPasswordRecovery(false);
+    const handleStorageSync = (e) => {
+      if (e.key === "parkit_token") {
+        if (!e.newValue) {
+          setUser(null);
+          setProfile(null);
+        } else {
+          fetchProfile();
         }
       }
-    });
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", handleStorageSync);
+    }
 
     return () => {
       isMounted = false;
-      subscription?.unsubscribe();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("storage", handleStorageSync);
+      }
     };
   }, [fetchProfile]);
 
-  // Auth Operations
   const signUp = async (payload) => {
-    const result = await authService.signUp(payload);
-    if (result.user && result.session) {
+    const result = await apiClient.signup(payload);
+    if (result?.user) {
       setUser(result.user);
-      setSession(result.session);
-      await fetchProfile(result.user);
+      setProfile(result.user);
     }
     return result;
   };
 
   const signIn = async (email, password) => {
-    const result = await authService.signIn(email, password);
-    setUser(result.user);
-    setSession(result.session);
-    setProfile(result.profile);
+    const result = await apiClient.login(email, password);
+    if (result?.user) {
+      setUser(result.user);
+      setProfile(result.user);
+    }
     return result;
   };
 
   const signOut = async () => {
-    await authService.signOut();
+    apiClient.logout();
     clearStaleUserStorage();
     setUser(null);
-    setSession(null);
     setProfile(null);
   };
 
-  const resetPassword = async (email) => {
-    return await authService.resetPasswordForEmail(email);
-  };
-
-  const updatePassword = async (newPassword) => {
-    const res = await authService.updatePassword(newPassword);
-    setIsPasswordRecovery(false);
-    return res;
-  };
-
-  const signInWithGoogle = async () => {
-    return await authService.signInWithGoogle();
-  };
-
   const refreshProfile = async () => {
-    if (user) {
-      return await fetchProfile(user);
-    }
+    return fetchProfile();
   };
 
-  // Role permissions (database profile authoritative; metadata fallback strictly clamped)
-  const fallbackMetaRole = user?.user_metadata?.role === "owner" ? "owner" : "driver";
-  const role = profile?.role || fallbackMetaRole;
+  const role = profile?.role || user?.role || "driver";
   const isDriver = role === "driver";
   const isOwner = role === "owner";
   const isAuthenticated = Boolean(user);
@@ -207,22 +173,16 @@ export function AuthProvider({ children }) {
       value={{
         user,
         profile,
-        session,
         loading,
         role,
         isDriver,
         isOwner,
         isAuthenticated,
-        isPasswordRecovery,
-        setIsPasswordRecovery,
+        isApiConfigured,
         signUp,
         signIn,
         signOut,
-        resetPassword,
-        updatePassword,
-        signInWithGoogle,
-        refreshProfile,
-        isSupabaseConfigured
+        refreshProfile
       }}
     >
       {children}
@@ -239,4 +199,3 @@ export function useAuth() {
 }
 
 export default AuthContext;
-

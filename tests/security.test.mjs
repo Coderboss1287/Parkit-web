@@ -116,11 +116,25 @@ test("Privacy & Cryptography: phone masking, constant-time equality, CSPRNG PIN,
   assert.equal(sanitizeText("hello<script>alert(1)</script>"), "helloscriptalert(1)/script");
 });
 
-test("Repository Hygiene & Regression: no predictable PIN derivation, insecure .neq fallback, or leaked root secrets", () => {
-  const dataServicePath = path.join(ROOT_DIR, "src", "services", "supabaseDataService.js");
-  const dataServiceSrc = fs.readFileSync(dataServicePath, "utf8");
-  assert.equal(dataServiceSrc.includes("deriveGatePinFromId"), false, "Predictable PIN derivation must not exist");
-  assert.equal(dataServiceSrc.includes('.neq("user_id"'), false, "Cross-tenant .neq('user_id') fallback must not exist");
+test("Repository Hygiene & Regression: Supabase client removed, apiClient uses Bearer JWT, and no leaked secrets", () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
+  assert.equal(Boolean(pkgJson.dependencies?.["@supabase/supabase-js"]), false, "@supabase/supabase-js must be removed");
+
+  for (const rel of [
+    "src/lib/supabase.js",
+    "src/services/authService.js",
+    "src/services/supabaseDataService.js"
+  ]) {
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, rel)), false, `${rel} must be deleted after Worker migration`);
+  }
+
+  const apiClientSrc = fs.readFileSync(path.join(ROOT_DIR, "src", "services", "apiClient.js"), "utf8");
+  assert.equal(apiClientSrc.includes("deriveGatePinFromId"), false, "Predictable PIN derivation must not exist");
+  assert.equal(apiClientSrc.includes("parkit_token"), true, "apiClient must read Bearer token from parkit_token");
+  assert.equal(apiClientSrc.includes("Bearer "), true, "apiClient must attach Authorization Bearer header");
+
+  const authCtxSrc = fs.readFileSync(path.join(ROOT_DIR, "src", "context", "AuthContext.jsx"), "utf8");
+  assert.equal(authCtxSrc.includes("err?.status === 401"), true, "AuthContext must clear token strictly on 401");
 
   for (const sqlFile of ["schema.sql", "security_hardening.sql"]) {
     const sqlSrc = fs.readFileSync(path.join(ROOT_DIR, "supabase", sqlFile), "utf8");

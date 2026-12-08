@@ -15,7 +15,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { isSupabaseConfigured } from "../lib/supabase";
+import { isApiConfigured } from "../services/apiClient";
 import { sanitizeImageUrl } from "../utils/security";
 import { formatInr } from "../utils/pricingEngine";
 import AddListingModal from "./AddListingModal";
@@ -59,7 +59,7 @@ export default function GiveToRentDashboard() {
     }
   }, [isAuthenticated, user?.id, refreshBookings]);
 
-  const isSuperAdmin = Boolean(isSupabaseConfigured && isAuthenticated && user?.role === "admin");
+  const isSuperAdmin = Boolean(isApiConfigured && isAuthenticated && user?.role === "admin");
   const myListings = isSuperAdmin
     ? listings
     : isAuthenticated && user?.id

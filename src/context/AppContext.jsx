@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { INITIAL_SAMPLE_LISTINGS } from "../data/sampleListings";
 import { atlasMaps } from "../services/atlasMapsClient";
-import { authService } from "../services/authService";
-import { supabaseDataService } from "../services/supabaseDataService";
+import { apiClient, clearStoredToken } from "../services/apiClient";
 import { fetchNearbyOfficialParking } from "../services/officialParkingService";
 import {
   getGlobalSpatialIndex,
@@ -23,7 +22,6 @@ import {
 import {
   STORAGE_KEYS_NAV,
   getInitialActiveTab,
-  isSupabaseAuthHash,
   parseTabFromHash,
   modeToTab,
   tabToMode,
@@ -61,31 +59,28 @@ function clearStaleLocalUserKeys() {
 }
 
 export function AppProvider({ children }) {
-  // Supabase Auth context integration
+  // Cloudflare Worker Auth context integration
   const auth = useAuth();
   const authLoading = Boolean(auth?.loading);
 
   // Explicit unauthenticated default (never auto-login a demo/cached profile on load)
   const [localUser, setLocalUser] = useState(null);
 
-  // Unified user object: strictly derived from verified Supabase session when configured
-  const user = auth?.isSupabaseConfigured
+  // Unified user object: derived from verified JWT /me profile when Worker API is configured
+  const user = auth?.isApiConfigured
     ? auth?.user
       ? {
           id: auth.profile?.id || auth.user.id,
           name:
             auth.profile?.full_name ||
-            auth.user.user_metadata?.full_name ||
+            auth.user.full_name ||
             auth.user.email?.split("@")[0] ||
             "PARKIT User",
           email: auth.profile?.email || auth.user.email,
-          phone:
-            auth.profile?.mobile_number ||
-            auth.user.user_metadata?.mobile_number ||
-            "",
+          phone: auth.profile?.phone || auth.user.phone || "",
           role:
             auth.profile?.role ||
-            (auth.user.user_metadata?.role === "owner" ? "owner" : "driver"),
+            (auth.user.role === "owner" ? "owner" : auth.user.role === "admin" ? "admin" : "driver"),
           createdAt: auth.profile?.created_at || auth.user.created_at
         }
       : null
@@ -320,13 +315,9 @@ export function AppProvider({ children }) {
       setIsLoadingOfficialSpots(true);
 
       try {
-        const [sbBoundsRows, officialRes] = await Promise.all([
-          auth?.isSupabaseConfigured
-            ? supabaseDataService.fetchListingsByBounds({
-                lat: cleanLoc.lat,
-                lng: cleanLoc.lng,
-                radiusKm: effectiveRadiusKm
-              })
+        const [workerListings, officialRes] = await Promise.all([
+          auth?.isApiConfigured
+            ? apiClient.getListings().catch(() => null)
             : Promise.resolve(null),
           fetchNearbyOfficialParking({
             lat: cleanLoc.lat,
@@ -337,8 +328,19 @@ export function AppProvider({ children }) {
 
         if (requestId !== locationRequestSeqRef.current) return;
 
-        if (Array.isArray(sbBoundsRows)) {
-          setRegionalListings(sbBoundsRows);
+        if (Array.isArray(workerListings)) {
+          const nearbyMatches = workerListings
+            .map((spot) => {
+              const distKm = calculateHaversineDistanceKm(cleanLoc.lat, cleanLoc.lng, spot.lat, spot.lng);
+              return {
+                ...spot,
+                distanceKm: distKm,
+                distanceMeters: Math.round(distKm * 1000)
+              };
+            })
+            .filter((spot) => spot.distanceKm <= effectiveRadiusKm)
+            .sort((a, b) => a.distanceKm - b.distanceKm);
+          setRegionalListings(nearbyMatches);
         } else {
           setRegionalListings(null);
         }
@@ -356,7 +358,7 @@ export function AppProvider({ children }) {
         }
       }
     },
-    [searchRadiusKm, auth?.isSupabaseConfigured]
+    [searchRadiusKm, auth?.isApiConfigured]
   );
 
   // Update search radius cleanly while staying anchored on selectedLocation
@@ -396,7 +398,7 @@ export function AppProvider({ children }) {
     });
   };
 
-  // Sync with persistent Supabase PostgreSQL (prioritized) or SQLite fallback on mount
+  // Sync with Cloudflare Worker D1 (prioritized) or local fallback on mount
   useEffect(() => {
     let isMounted = true;
     async function initDatabaseSync() {
@@ -404,23 +406,24 @@ export function AppProvider({ children }) {
         let dbListings = null;
         let dbBookings = null;
 
-        if (auth?.isSupabaseConfigured) {
+        if (auth?.isApiConfigured) {
           try {
-            const [sbListings, sbBookings] = await Promise.all([
-              supabaseDataService.fetchListings(),
-              supabaseDataService.fetchBookings(auth?.user?.id || null)
-            ]);
-            if (Array.isArray(sbListings) && sbListings.length > 0) dbListings = sbListings;
-            if (Array.isArray(sbBookings) && sbBookings.length > 0) dbBookings = sbBookings;
-          } catch (sbErr) {
-            console.warn("Supabase initial sync deferred:", sbErr);
+            dbListings = await apiClient.getListings();
+            const listingMap = new Map(
+              (Array.isArray(dbListings) ? dbListings : []).map((l) => [String(l.id), l])
+            );
+            if (auth?.user?.id) {
+              dbBookings = await apiClient.getBookings(listingMap);
+            }
+          } catch (apiErr) {
+            console.warn("Worker API initial sync deferred:", apiErr);
           }
         }
 
-        if (!dbListings && !auth?.isSupabaseConfigured) {
+        if (!dbListings && !auth?.isApiConfigured) {
           dbListings = await atlasMaps.fetchListings();
         }
-        if (!dbBookings && !auth?.isSupabaseConfigured && auth?.user?.email) {
+        if (!dbBookings && !auth?.isApiConfigured && auth?.user?.email) {
           dbBookings = await atlasMaps.fetchBookings(auth.user.email);
         }
 
@@ -443,24 +446,15 @@ export function AppProvider({ children }) {
     return () => {
       isMounted = false;
     };
-  }, [auth?.isSupabaseConfigured, auth?.user?.id]);
+  }, [auth?.isApiConfigured, auth?.user?.id]);
 
-  // Fetch persistent chat messages when a chat is opened for a listing
+  // Fetch chat messages when chat is opened
   useEffect(() => {
     if (!chatListing?.id) return;
     let isMounted = true;
     async function loadChatMessages() {
       try {
-        let dbMsgs = null;
-        if (auth?.isSupabaseConfigured) {
-          try {
-            dbMsgs = await supabaseDataService.fetchMessages(chatListing.id);
-          } catch {}
-        }
-        if (!dbMsgs || dbMsgs.length === 0) {
-          dbMsgs = await atlasMaps.fetchMessages(chatListing.id);
-        }
-
+        const dbMsgs = await atlasMaps.fetchMessages(chatListing.id);
         if (isMounted && Array.isArray(dbMsgs) && dbMsgs.length > 0) {
           setMessages((prev) => ({
             ...prev,
@@ -468,14 +462,14 @@ export function AppProvider({ children }) {
           }));
         }
       } catch (err) {
-        console.warn("Failed to load chat messages from DB:", err);
+        console.warn("Failed to load chat messages:", err);
       }
     }
     loadChatMessages();
     return () => {
       isMounted = false;
     };
-  }, [chatListing, auth?.isSupabaseConfigured]);
+  }, [chatListing]);
 
   // Enforce clean unauthenticated state & restore pending bookings modal ONLY after auth restoration finishes
   const userId = user?.id || null;
@@ -524,7 +518,6 @@ export function AppProvider({ children }) {
   useEffect(() => {
     const handleHashChange = () => {
       const currentHash = window.location.hash || "";
-      if (isSupabaseAuthHash(currentHash)) return;
       const tab = parseTabFromHash(currentHash);
       if (!tab) return;
 
@@ -628,9 +621,9 @@ export function AppProvider({ children }) {
     }, MODE_SWITCH_DELAY_MS);
   };
 
-  // Auth actions (Supabase Cloud Auth with Local Fallback)
+  // Auth actions (Cloudflare Worker API with Local Fallback)
   const signup = async (userData) => {
-    if (auth?.isSupabaseConfigured) {
+    if (auth?.isApiConfigured) {
       const result = await auth.signUp({
         fullName: userData.name,
         email: userData.email,
@@ -641,10 +634,8 @@ export function AppProvider({ children }) {
         role: userData.role || "driver"
       });
 
-      if (!result.isEmailVerificationRequired) {
-        setShowAuthModalState(false);
-        changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
-      }
+      setShowAuthModalState(false);
+      changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
       return result;
     }
 
@@ -675,7 +666,7 @@ export function AppProvider({ children }) {
       return signup(userData);
     }
 
-    if (auth?.isSupabaseConfigured) {
+    if (auth?.isApiConfigured) {
       const result = await auth.signIn(userData.email, userData.password);
       setShowAuthModalState(false);
       changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
@@ -715,31 +706,43 @@ export function AppProvider({ children }) {
       setShowAuthModalState(true);
       throw new Error("Authentication required: Please log in to continue.");
     }
-    if (auth?.isSupabaseConfigured) {
-      const sessionUser = await authService.getVerifiedSessionUser();
-      if (!sessionUser?.id) {
-        setLocalUser(null);
-        setAuthInitialMode("login");
-        setShowAuthModalState(true);
-        throw new Error("Your session has expired. Please log in again.");
+    if (auth?.isApiConfigured) {
+      try {
+        const res = await apiClient.getMe();
+        const sessionUser = res?.user;
+        if (!sessionUser?.id) {
+          throw new Error("Session unavailable.");
+        }
+        return {
+          ...user,
+          id: sessionUser.id,
+          email: sessionUser.email || user.email,
+          role: sessionUser.role || user.role
+        };
+      } catch (err) {
+        if (err?.status === 401) {
+          clearStoredToken();
+          setLocalUser(null);
+          setAuthInitialMode("login");
+          setShowAuthModalState(true);
+          throw new Error("Your session has expired. Please log in again.");
+        }
+        throw err;
       }
-      return {
-        ...user,
-        id: sessionUser.id,
-        email: sessionUser.email || user.email
-      };
     }
     return user;
   };
 
   const isAuthorizedListingOwner = (targetListing, verifiedUser) =>
     isAuthorizedListingOwnerForUser(targetListing, verifiedUser, {
-      allowAdmin: Boolean(auth?.isSupabaseConfigured && user?.role === "admin")
+      allowAdmin: Boolean(auth?.isApiConfigured && user?.role === "admin")
     });
 
   const logout = async () => {
-    if (auth?.isSupabaseConfigured) {
+    if (auth?.isApiConfigured) {
       await auth.signOut();
+    } else {
+      clearStoredToken();
     }
     setLocalUser(null);
     setBookings([]);
@@ -822,27 +825,27 @@ export function AppProvider({ children }) {
       }
     };
 
-    // 1. Prioritize Supabase PostgreSQL if configured (fail-safe persistence)
-    if (auth?.isSupabaseConfigured) {
-      const sbListing = await supabaseDataService.createListing(localListing, verifiedUser);
-      if (sbListing) {
-        setListings((prev) => [sbListing, ...prev]);
+    // 1. Prioritize Cloudflare Worker D1 when configured
+    if (auth?.isApiConfigured) {
+      const createdListing = await apiClient.createListing(localListing, verifiedUser);
+      if (createdListing) {
+        setListings((prev) => [createdListing, ...prev]);
         if (isValidCoordinate(selectedLocation?.lat, selectedLocation?.lng)) {
           const distKm = calculateHaversineDistanceKm(
             selectedLocation.lat,
             selectedLocation.lng,
-            sbListing.lat,
-            sbListing.lng
+            createdListing.lat,
+            createdListing.lng
           );
           if (distKm <= searchRadiusKm) {
             setRegionalListings((prev) =>
               Array.isArray(prev)
-                ? [{ ...sbListing, distanceKm: distKm, distanceMeters: Math.round(distKm * 1000) }, ...prev]
+                ? [{ ...createdListing, distanceKm: distKm, distanceMeters: Math.round(distKm * 1000) }, ...prev]
                 : prev
             );
           }
         }
-        return sbListing;
+        return createdListing;
       }
     }
 
@@ -892,9 +895,24 @@ export function AppProvider({ children }) {
       prev.map((item) => (item.id === id ? { ...item, ...updatedFields } : item))
     );
 
-    if (auth?.isSupabaseConfigured) {
+    if (auth?.isApiConfigured) {
       try {
-        await supabaseDataService.updateListing(id, updatedFields);
+        const mergedSchedule = updatedFields.schedule
+          ? {
+              ...(target?.schedule || {}),
+              ...updatedFields.schedule,
+              locality: target?.locality,
+              description: target?.description,
+              category: target?.category,
+              vehicleTypes: target?.vehicleTypes,
+              ownerName: target?.owner?.name,
+              ownerMaskedPhone: target?.owner?.maskedPhone
+            }
+          : undefined;
+        await apiClient.updateListing(id, {
+          ...updatedFields,
+          ...(mergedSchedule ? { schedule: mergedSchedule } : {})
+        });
         return;
       } catch (err) {
         setListings(prevListings);
@@ -921,8 +939,8 @@ export function AppProvider({ children }) {
       throw new Error("Unauthorized: You can only delete your own parking spaces.");
     }
 
-    if (auth?.isSupabaseConfigured) {
-      await supabaseDataService.deleteListing(id);
+    if (auth?.isApiConfigured) {
+      await apiClient.deleteListing(id);
     } else {
       try {
         await atlasMaps.deleteListing(id);
@@ -974,16 +992,16 @@ export function AppProvider({ children }) {
       );
     }
 
-    // 2. Supabase Atomic Concurrency Locking
-    if (auth?.isSupabaseConfigured) {
-      const targetListing = listings.find((l) => l.id === bookingData.listingId) || null;
-      const sbBooking = await supabaseDataService.createBookingAtomic(
+    // 2. Cloudflare Worker Atomic Batch Booking
+    if (auth?.isApiConfigured) {
+      const listingMap = new Map(listings.map((l) => [String(l.id), l]));
+      const createdBooking = await apiClient.createBooking(
         { ...bookingData, userId: verifiedUser.id },
-        targetListing
+        listingMap
       );
-      if (sbBooking && sbBooking.id) {
-        setBookings((prev) => [sbBooking, ...prev]);
-        return sbBooking;
+      if (createdBooking && createdBooking.id) {
+        setBookings((prev) => [createdBooking, ...prev]);
+        return createdBooking;
       }
     }
 
@@ -1054,13 +1072,14 @@ export function AppProvider({ children }) {
   };
 
   const refreshBookings = React.useCallback(async () => {
-    if (!auth?.isSupabaseConfigured || !user?.id) return null;
-    const sbBookings = await supabaseDataService.fetchBookings(user.id);
-    if (Array.isArray(sbBookings)) {
-      setBookings(sbBookings);
+    if (!auth?.isApiConfigured || !user?.id) return null;
+    const listingMap = new Map(listings.map((l) => [String(l.id), l]));
+    const apiBookings = await apiClient.getBookings(listingMap);
+    if (Array.isArray(apiBookings)) {
+      setBookings(apiBookings);
     }
-    return sbBookings;
-  }, [auth?.isSupabaseConfigured, user?.id]);
+    return apiBookings;
+  }, [auth?.isApiConfigured, user?.id, listings]);
 
   // Cancel Booking (requires verified session & booking/listing ownership)
   const cancelBooking = async (bookingId) => {
@@ -1071,7 +1090,7 @@ export function AppProvider({ children }) {
     }
 
     const parentListing = listings.find((l) => l.id === targetBooking.listingId);
-    const allowAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
+    const allowAdmin = Boolean(auth?.isApiConfigured && user?.role === "admin");
     if (!canUserCancelBooking(targetBooking, parentListing, verifiedUser, { allowAdmin })) {
       throw new Error("Unauthorized: You can only cancel your own active reservations.");
     }
@@ -1081,9 +1100,9 @@ export function AppProvider({ children }) {
       prev.map((b) => (b.id === bookingId ? { ...b, status: "cancelled" } : b))
     );
 
-    if (auth?.isSupabaseConfigured) {
+    if (auth?.isApiConfigured) {
       try {
-        await supabaseDataService.cancelBooking(bookingId);
+        await apiClient.cancelBooking(bookingId);
         return;
       } catch (err) {
         setBookings(prevBookings);
@@ -1112,17 +1131,13 @@ export function AppProvider({ children }) {
     const parentListing = listings.find(
       (l) => String(l.id) === String(targetBooking.spotId ?? targetBooking.listingId ?? "")
     );
-    const allowAdmin = Boolean(auth?.isSupabaseConfigured && user?.role === "admin");
+    const allowAdmin = Boolean(auth?.isApiConfigured && user?.role === "admin");
     if (!canUserCheckInBooking(targetBooking, parentListing, verifiedUser, { allowAdmin })) {
       throw new Error("Unauthorized: Only the space host can check in this booking.");
     }
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      String(bookingId || "")
-    );
-
-    if (auth?.isSupabaseConfigured && isUuid) {
-      const res = await supabaseDataService.verifyBookingGatePin(bookingId, cleanPin);
+    if (auth?.isApiConfigured) {
+      const res = await apiClient.verifyGatePin(bookingId, cleanPin);
       if (res?.verified && res.booking) {
         const checkedBooking = {
           ...targetBooking,
@@ -1138,6 +1153,7 @@ export function AppProvider({ children }) {
         );
         return checkedBooking;
       }
+      throw new Error("Invalid Gate PIN");
     }
 
     // Local / non-UUID fallback verification
@@ -1166,8 +1182,9 @@ export function AppProvider({ children }) {
       throw new Error("No active booking matches that PIN");
     }
 
-    if (auth?.isSupabaseConfigured) {
-      const res = await supabaseDataService.verifyHostGatePinByCode(cleanPin);
+    if (auth?.isApiConfigured) {
+      const listingMap = new Map(listings.map((l) => [String(l.id), l]));
+      const res = await apiClient.verifyHostGatePinByCode(cleanPin, listingMap);
       if (res?.verified && res.booking) {
         const checkedBooking = {
           ...res.booking,
@@ -1241,19 +1258,6 @@ export function AppProvider({ children }) {
         [listingId]: [...existing, newMsg]
       };
     });
-
-    if (auth?.isSupabaseConfigured) {
-      try {
-        await supabaseDataService.sendChatMessage({
-          listingId,
-          sender: senderRole,
-          senderName: newMsg.senderName,
-          text: cleanText,
-          timestamp: timeStr
-        });
-        return;
-      } catch {}
-    }
 
     try {
       await atlasMaps.sendChatMessage(listingId, {

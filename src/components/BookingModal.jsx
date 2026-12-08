@@ -17,10 +17,10 @@ import {
   ExternalLink
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import { calculateRentalTotals, formatInr } from "../utils/pricingEngine";
 import { VEHICLE_TYPES } from "../data/categories";
-import { isSupabaseConfigured } from "../lib/supabase";
-import { authService } from "../services/authService";
+import { apiClient, clearStoredToken } from "../services/apiClient";
 import {
   sanitizeVehiclePlate,
   isValidVehiclePlate,
@@ -134,6 +134,7 @@ function UpiQrPreview({ upiUri, amount }) {
 }
 
 export default function BookingModal({ isOpen, onClose, listing }) {
+  const { isApiConfigured } = useAuth();
   const {
     user,
     isAuthenticated,
@@ -277,10 +278,17 @@ export default function BookingModal({ isOpen, onClose, listing }) {
     setPaymentStep("processing");
 
     try {
-      // Verify active Supabase session right before transaction when cloud is configured
-      if (isSupabaseConfigured) {
-        const sessionUser = await authService.getVerifiedSessionUser();
-        if (!sessionUser?.id) {
+      // Verify active Worker JWT session right before transaction when configured
+      if (isApiConfigured) {
+        try {
+          const meRes = await apiClient.getMe();
+          if (!meRes?.user?.id) {
+            throw Object.assign(new Error("Session expired"), { status: 401 });
+          }
+        } catch (authErr) {
+          if (authErr?.status === 401) {
+            clearStoredToken();
+          }
           setPaymentStep("checkout");
           setConflictError("Your session has expired. Please sign in again to complete booking.");
           if (setAuthInitialMode) setAuthInitialMode("login");

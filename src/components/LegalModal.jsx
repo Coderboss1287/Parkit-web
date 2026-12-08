@@ -107,7 +107,7 @@ export default function LegalModal({ isOpen, initialTab = "privacy", onClose }) 
             <>
               <h3 className="text-sm font-semibold text-slate-900">Security Controls</h3>
               <p>
-                Authentication and data access are enforced via Supabase Row Level Security (RLS), non-recursive admin checks, immutable listing/booking integrity triggers, and cryptographically random 4-digit Gate PINs verified server-side with attempt limits.
+                Authentication and data access are enforced via Cloudflare Worker JWT validation, D1 database ownership checks, salted PBKDF2 password hashing, and cryptographically random 4-digit Gate PINs verified server-side.
               </p>
               <p>
                 Backend map proxy endpoints enforce API-key authentication, rate limiting, strict Content-Security-Policy headers, and sanitized upstream error handling.

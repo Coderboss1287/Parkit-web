@@ -36,6 +36,8 @@ backend/backups/
 .env
 .env.*
 backend/.env
+worker/.dev.vars
+.wrangler/
 !.env.example
 
 
