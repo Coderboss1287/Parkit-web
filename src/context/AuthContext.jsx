@@ -9,10 +9,14 @@ import {
   apiClient,
   isApiConfigured,
   getStoredToken,
+  setStoredToken,
   clearStoredToken
 } from "../services/apiClient";
+import { STORAGE_KEYS_NAV, safeSetSessionItem } from "../utils/navigationPersistence";
 
 const AuthContext = createContext(null);
+
+const GOOGLE_PENDING_STORAGE_KEY = "parkit_google_pending";
 
 const STALE_USER_STORAGE_KEYS = [
   "parkit_user_v1",
@@ -30,10 +34,93 @@ function clearStaleUserStorage() {
   } catch {}
 }
 
+// Deduplicate OAuth redirect fragment exchange across React.StrictMode double-mounts
+let inFlightGoogleOAuthPromise = null;
+
+function consumeGoogleOAuthRedirect() {
+  if (inFlightGoogleOAuthPromise) {
+    return inFlightGoogleOAuthPromise;
+  }
+  if (typeof window === "undefined") return null;
+
+  const rawHash = window.location.hash || "";
+  if (!rawHash.includes("access_token=")) {
+    const errParams = new URLSearchParams(rawHash.replace(/^#/, ""));
+    const oauthErr = errParams.get("error");
+    if (oauthErr) {
+      try {
+        window.sessionStorage.removeItem(GOOGLE_PENDING_STORAGE_KEY);
+      } catch {}
+      window.location.hash = "#/explore";
+      return Promise.reject(
+        new Error(
+          oauthErr === "access_denied"
+            ? "Google sign-in was cancelled."
+            : "Google sign-in failed. Please try again."
+        )
+      );
+    }
+    return null;
+  }
+
+  const hashParams = new URLSearchParams(rawHash.replace(/^#/, ""));
+  const accessToken = (hashParams.get("access_token") || "").trim();
+  if (!accessToken) {
+    return null;
+  }
+
+  let pending = { role: "driver", date_of_birth: null };
+  try {
+    const rawPending = window.sessionStorage.getItem(GOOGLE_PENDING_STORAGE_KEY);
+    window.sessionStorage.removeItem(GOOGLE_PENDING_STORAGE_KEY);
+    if (rawPending) {
+      const parsed = JSON.parse(rawPending);
+      if (parsed && typeof parsed === "object") {
+        pending = {
+          role: parsed.role === "owner" ? "owner" : "driver",
+          date_of_birth: parsed.date_of_birth || null
+        };
+      }
+    }
+  } catch {}
+
+  inFlightGoogleOAuthPromise = apiClient
+    .googleAuth({
+      access_token: accessToken,
+      role: pending.role,
+      ...(pending.date_of_birth ? { date_of_birth: pending.date_of_birth } : {})
+    })
+    .then((result) => {
+      if (result?.token) {
+        setStoredToken(result.token);
+      }
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+      safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "explore");
+      safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, "landing");
+      window.location.hash = "#/explore";
+      return result;
+    })
+    .catch((err) => {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+      window.location.hash = "#/explore";
+      throw err;
+    })
+    .finally(() => {
+      inFlightGoogleOAuthPromise = null;
+    });
+
+  return inFlightGoogleOAuthPromise;
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [googleAuthError, setGoogleAuthError] = useState("");
+
+  const clearGoogleAuthError = useCallback(() => {
+    setGoogleAuthError("");
+  }, []);
 
   const fetchProfile = useCallback(async () => {
     const token = getStoredToken();
@@ -70,6 +157,30 @@ export function AuthProvider({ children }) {
 
     async function restoreSession() {
       clearStaleUserStorage();
+
+      const oauthPromise = consumeGoogleOAuthRedirect();
+      if (oauthPromise) {
+        try {
+          const result = await oauthPromise;
+          const loadedUser = result?.user || null;
+          if (isMounted) {
+            setUser(loadedUser);
+            setProfile(loadedUser);
+            setGoogleAuthError("");
+            setLoading(false);
+          }
+          return;
+        } catch (err) {
+          if (isMounted) {
+            setUser(null);
+            setProfile(null);
+            setGoogleAuthError(err?.message || "Google sign-in failed. Please try again.");
+            setLoading(false);
+          }
+          return;
+        }
+      }
+
       const token = getStoredToken();
       if (!token) {
         if (isMounted) {
@@ -188,6 +299,8 @@ export function AuthProvider({ children }) {
         isOwner,
         isAuthenticated,
         isApiConfigured,
+        googleAuthError,
+        clearGoogleAuthError,
         signUp,
         signIn,
         signInWithGoogle,

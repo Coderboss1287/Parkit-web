@@ -178,26 +178,103 @@ test("Worker CORS, Fail-Closed Auth, Role Escalation Block & COPPA Age Gate", as
   assert.ok(loginOk.data.token);
 });
 
-test("Worker Google OAuth (/api/auth/google) Token Verification, COPPA Age Gate & Role Safety", async () => {
+test("Worker Google OAuth (/api/auth/google) Access Token & ID Token Verification, COPPA Age Gate & Role Safety", async () => {
+  const FALLBACK_GOOGLE_CLIENT_ID =
+    "998001117089-gcgri03h2ivlkh6lstvpbt08v6qcr21k.apps.googleusercontent.com";
   const env = {
     ...createTestEnv(),
     GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com"
   };
 
-  // Fails closed when server GOOGLE_CLIENT_ID is missing
-  const unconfigured = await reqJson({ ...env, GOOGLE_CLIENT_ID: "" }, "POST", "/api/auth/google", {
-    body: { credential: "fake.google.token" }
+  // Fails closed when neither access_token nor credential is supplied
+  const missingTokens = await reqJson(env, "POST", "/api/auth/google", {
+    body: { role: "driver" }
   });
-  assert.equal(unconfigured.status, 503);
+  assert.equal(missingTokens.status, 400);
 
   const origFetch = globalThis.fetch;
   try {
-    // 1. Non-200 tokeninfo response rejected with 401
+    // 1. Access token verified using fallback client ID when GOOGLE_CLIENT_ID env var is empty
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target.startsWith("https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=")) {
+        return new Response(
+          JSON.stringify({ azp: FALLBACK_GOOGLE_CLIENT_ID, aud: FALLBACK_GOOGLE_CLIENT_ID }),
+          { status: 200 }
+        );
+      }
+      if (target === "https://www.googleapis.com/oauth2/v3/userinfo") {
+        assert.equal(init?.headers?.Authorization, "Bearer fallback-oauth-access-token");
+        return new Response(
+          JSON.stringify({
+            email: "redirect-driver@example.com",
+            email_verified: true,
+            name: "Redirect Driver"
+          }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${target}`);
+    };
+
+    const fallbackOk = await reqJson({ ...env, GOOGLE_CLIENT_ID: "" }, "POST", "/api/auth/google", {
+      body: { access_token: "fallback-oauth-access-token", role: "driver" }
+    });
+    assert.equal(fallbackOk.status, 200);
+    assert.ok(fallbackOk.data.token);
+    assert.equal(fallbackOk.data.user.email, "redirect-driver@example.com");
+    assert.equal(fallbackOk.data.user.full_name, "Redirect Driver");
+    assert.equal(fallbackOk.data.user.role, "driver");
+
+    // 2. Access token rejected when both aud and azp mismatch expectedClientId
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ aud: "other-client.apps.googleusercontent.com", azp: "other-client.apps.googleusercontent.com" }),
+        { status: 200 }
+      );
+    const badAccessAud = await reqJson(env, "POST", "/api/auth/google", {
+      body: { access_token: "wrong-client-token" }
+    });
+    assert.equal(badAccessAud.status, 401);
+
+    // 3. Access token rejected when userinfo reports unverified email
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes("/oauth2/v3/tokeninfo")) {
+        return new Response(JSON.stringify({ aud: env.GOOGLE_CLIENT_ID }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ email: "unverified@example.com", email_verified: false, name: "Unverified" }),
+        { status: 200 }
+      );
+    };
+    const unverifiedAccess = await reqJson(env, "POST", "/api/auth/google", {
+      body: { access_token: "unverified-access-token" }
+    });
+    assert.equal(unverifiedAccess.status, 401);
+
+    // 4. Access token signup enforces COPPA 13+ check when date_of_birth is provided
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes("/oauth2/v3/tokeninfo")) {
+        return new Response(JSON.stringify({ azp: env.GOOGLE_CLIENT_ID }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ email: "minor-access@example.com", email_verified: true, name: "Minor Access" }),
+        { status: 200 }
+      );
+    };
+    const minorAccessRes = await reqJson(env, "POST", "/api/auth/google", {
+      body: { access_token: "minor-token", role: "owner", date_of_birth: "2018-01-01" }
+    });
+    assert.equal(minorAccessRes.status, 403);
+
+    // 5. ID token credential flow: non-200 tokeninfo response rejected with 401
     globalThis.fetch = async () => new Response(JSON.stringify({ error_description: "Invalid Value" }), { status: 400 });
     const badToken = await reqJson(env, "POST", "/api/auth/google", { body: { credential: "bad-token" } });
     assert.equal(badToken.status, 401);
 
-    // 2. Audience mismatch rejected with 401
+    // 6. ID token audience mismatch rejected with 401
     globalThis.fetch = async () =>
       new Response(
         JSON.stringify({ aud: "other-client.apps.googleusercontent.com", email: "alice@example.com", email_verified: "true", name: "Alice" }),
@@ -208,7 +285,7 @@ test("Worker Google OAuth (/api/auth/google) Token Verification, COPPA Age Gate 
       401
     );
 
-    // 3. Unverified email rejected with 401
+    // 7. ID token unverified email rejected with 401
     globalThis.fetch = async () =>
       new Response(
         JSON.stringify({ aud: env.GOOGLE_CLIENT_ID, email: "alice@example.com", email_verified: "false", name: "Alice" }),
@@ -219,7 +296,7 @@ test("Worker Google OAuth (/api/auth/google) Token Verification, COPPA Age Gate 
       401
     );
 
-    // 4. Valid Google token + underage date_of_birth rejected under COPPA (403)
+    // 8. Valid Google ID token + underage date_of_birth rejected under COPPA (403)
     globalThis.fetch = async (url) => {
       assert.ok(String(url).startsWith("https://oauth2.googleapis.com/tokeninfo?id_token="));
       return new Response(
@@ -239,7 +316,7 @@ test("Worker Google OAuth (/api/auth/google) Token Verification, COPPA Age Gate 
     const notInserted = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind("young@example.com").first();
     assert.equal(notInserted, null);
 
-    // 5. Valid Google signup creates user with password_hash='GOOGLE_OAUTH', clamped role, and working JWT
+    // 9. Valid Google signup creates user with password_hash='GOOGLE_OAUTH', clamped role, and working JWT
     globalThis.fetch = async () =>
       new Response(
         JSON.stringify({

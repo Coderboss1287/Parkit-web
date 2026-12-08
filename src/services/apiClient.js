@@ -305,10 +305,17 @@ export async function login(email, password) {
   return data;
 }
 
-export async function googleAuth({ credential, role = "driver", date_of_birth, birthDate } = {}) {
-  const tokenStr = typeof credential === "string" ? credential.trim() : "";
-  if (!tokenStr) {
-    throw new Error("Missing Google sign-in credential.");
+export async function googleAuth({
+  access_token,
+  credential,
+  role = "driver",
+  date_of_birth,
+  birthDate
+} = {}) {
+  const accessTokenStr = typeof access_token === "string" ? access_token.trim() : "";
+  const credentialStr = typeof credential === "string" ? credential.trim() : "";
+  if (!accessTokenStr && !credentialStr) {
+    throw new Error("Missing Google sign-in token.");
   }
 
   const rawDob = date_of_birth ?? birthDate;
@@ -324,7 +331,7 @@ export async function googleAuth({ credential, role = "driver", date_of_birth, b
   const data = await request("/api/auth/google", {
     method: "POST",
     body: {
-      credential: tokenStr,
+      ...(accessTokenStr ? { access_token: accessTokenStr } : { credential: credentialStr }),
       role: role === "owner" ? "owner" : "driver",
       ...(cleanDob ? { date_of_birth: cleanDob } : {})
     }

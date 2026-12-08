@@ -44,7 +44,7 @@ function AppContent() {
     setShowAIAssistant
   } = useApp();
 
-  const { isPasswordRecovery } = useAuth();
+  const { isPasswordRecovery, googleAuthError } = useAuth();
   const [entryStage, setEntryStage] = useState(() =>
     hasDeepLinkOrSavedSession() ? "site" : "intro"
   ); // 'intro' | 'auth' | 'site'
@@ -58,7 +58,14 @@ function AppContent() {
       return;
     }
 
-    // Automatically bypass intro screen when an authenticated Supabase session finishes restoring
+    if (!authLoading && !user && googleAuthError) {
+      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+      setEntryStage("site");
+      setShowAuthModal(true);
+      return;
+    }
+
+    // Automatically bypass intro screen when an authenticated session finishes restoring
     if (entryStage === "intro" && !authLoading && user) {
       safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
       setEntryStage("site");
@@ -88,6 +95,7 @@ function AppContent() {
     }
   }, [
     isPasswordRecovery,
+    googleAuthError,
     entryStage,
     authLoading,
     user,
@@ -142,10 +150,12 @@ function AppContent() {
   // on initial check or when restoring a protected tab/hash so we never kick users to Intro prematurely.
   const currentHashTab =
     typeof window !== "undefined" ? parseTabFromHash(window.location.hash) : null;
+  const isGoogleOAuthCallback =
+    typeof window !== "undefined" && (window.location.hash || "").includes("access_token=");
   const isWaitingProtectedRestore =
     entryStage === "site" && (activeMode !== "landing" || currentHashTab === "bookings");
 
-  if (authLoading && (entryStage === "intro" || isWaitingProtectedRestore)) {
+  if (authLoading && (entryStage === "intro" || isWaitingProtectedRestore || isGoogleOAuthCallback)) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] text-[#0F172A] px-4">
         <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-[#1D4ED8] animate-spin mb-3" />

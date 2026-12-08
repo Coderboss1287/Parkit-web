@@ -93,6 +93,11 @@ export function safeSetSessionItem(key, value) {
 export function getInitialActiveTab() {
   if (typeof window === "undefined") return "explore";
   const hash = window.location.hash || "";
+  if (hash.includes("access_token=")) {
+    safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "explore");
+    safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, "landing");
+    return "explore";
+  }
   const hashTab = parseTabFromHash(hash);
   if (hashTab) {
     safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, hashTab);

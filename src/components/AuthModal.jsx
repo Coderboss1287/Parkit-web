@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -24,10 +24,9 @@ import ParkitLogo from "./ParkitLogo";
 import { validateMinimumAge } from "../utils/security";
 import LegalModal from "./LegalModal";
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "YOUR_GOOGLE_CLIENT_ID";
-const IS_GOOGLE_CLIENT_CONFIGURED = Boolean(
-  GOOGLE_CLIENT_ID && GOOGLE_CLIENT_ID !== "YOUR_GOOGLE_CLIENT_ID"
-);
+const GOOGLE_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  "998001117089-gcgri03h2ivlkh6lstvpbt08v6qcr21k.apps.googleusercontent.com";
 
 export default function AuthModal({
   isOpen,
@@ -36,8 +35,8 @@ export default function AuthModal({
   standalone = false,
   onBack
 }) {
-  const { login, signup, loginWithGoogle, authInitialMode } = useApp();
-  const { isApiConfigured } = useAuth();
+  const { login, signup, authInitialMode } = useApp();
+  const { isApiConfigured, googleAuthError, clearGoogleAuthError } = useAuth();
 
   // 'login' | 'signup'
   const [authMode, setAuthMode] = useState("login");
@@ -56,130 +55,73 @@ export default function AuthModal({
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
   const [showForgotSuccess, setShowForgotSuccess] = useState(false);
   const [showVerificationBanner, setShowVerificationBanner] = useState(false);
   const [isCoppaBlocked, setIsCoppaBlocked] = useState(false);
   const [legalTab, setLegalTab] = useState(null);
-  const [googleSdkReady, setGoogleSdkReady] = useState(false);
-
-  const googleBtnRef = useRef(null);
-  const authModeRef = useRef(authMode);
-  const roleRef = useRef(role);
-  const birthDateRef = useRef(formData.birthDate);
-  const coppaBlockedRef = useRef(isCoppaBlocked);
-  const loginWithGoogleRef = useRef(loginWithGoogle);
-
-  authModeRef.current = authMode;
-  roleRef.current = role;
-  birthDateRef.current = formData.birthDate;
-  coppaBlockedRef.current = isCoppaBlocked;
-  loginWithGoogleRef.current = loginWithGoogle;
 
   // Sync mode with props / context when opened
   useEffect(() => {
     if (isOpen) {
       setAuthMode(initialMode === "signup" || authInitialMode === "signup" ? "signup" : "login");
-      setErrorMessage("");
+      setErrorMessage(googleAuthError || "");
+      if (googleAuthError && clearGoogleAuthError) {
+        clearGoogleAuthError();
+      }
       setSuccessMessage("");
       setShowForgotSuccess(false);
       setShowVerificationBanner(false);
       setIsSubmitting(false);
       setIsCoppaBlocked(false);
     }
-  }, [isOpen, initialMode, authInitialMode]);
+  }, [isOpen, initialMode, authInitialMode, googleAuthError, clearGoogleAuthError]);
 
-  // Initialize and render Google Identity Services button on both Sign In and Create Account tabs
-  useEffect(() => {
-    if (!isOpen || !IS_GOOGLE_CLIENT_CONFIGURED) {
-      setGoogleSdkReady(false);
-      return;
-    }
+  const handleGoogleContinue = () => {
+    setErrorMessage("");
+    setSuccessMessage("");
 
-    let cancelled = false;
-
-    const handleCredentialResponse = async (response) => {
-      if (!response?.credential) return;
-      setErrorMessage("");
-      setSuccessMessage("");
-
-      const currentMode = authModeRef.current;
-      if (currentMode === "signup") {
-        if (coppaBlockedRef.current) {
-          setErrorMessage("Sorry, you are not eligible to create a PARKIT account.");
+    if (authMode === "signup") {
+      if (isCoppaBlocked) {
+        setErrorMessage("Sorry, you are not eligible to create a PARKIT account.");
+        return;
+      }
+      const rawDob = String(formData.birthDate || "").trim();
+      if (rawDob) {
+        const ageCheck = validateMinimumAge(rawDob, 13);
+        if (!ageCheck.valid) {
+          if (ageCheck.code === "UNDER_MINIMUM_AGE") {
+            setIsCoppaBlocked(true);
+            setFormData((prev) => ({ ...prev, birthDate: "", password: "", confirmPassword: "" }));
+          }
+          setErrorMessage(ageCheck.message);
           return;
         }
-        const rawDob = String(birthDateRef.current || "").trim();
-        if (rawDob) {
-          const ageCheck = validateMinimumAge(rawDob, 13);
-          if (!ageCheck.valid) {
-            if (ageCheck.code === "UNDER_MINIMUM_AGE") {
-              setIsCoppaBlocked(true);
-              setFormData((prev) => ({ ...prev, birthDate: "", password: "", confirmPassword: "" }));
-            }
-            setErrorMessage(ageCheck.message);
-            return;
-          }
-        }
       }
-
-      setIsGoogleSubmitting(true);
-      try {
-        await loginWithGoogleRef.current(
-          currentMode === "signup"
-            ? {
-                credential: response.credential,
-                role: roleRef.current,
-                date_of_birth: String(birthDateRef.current || "").trim() || undefined
-              }
-            : {
-                credential: response.credential
-              }
-        );
-      } catch (err) {
-        setErrorMessage(err?.message || "Google sign-in failed. Please try again.");
-      } finally {
-        setIsGoogleSubmitting(false);
-      }
-    };
-
-    const tryInitGoogleButton = () => {
-      if (cancelled || !googleBtnRef.current || !window.google?.accounts?.id) {
-        return false;
-      }
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: handleCredentialResponse
-      });
-      googleBtnRef.current.innerHTML = "";
-      window.google.accounts.id.renderButton(googleBtnRef.current, {
-        theme: "outline",
-        size: "large",
-        text: "continue_with",
-        shape: "rectangular",
-        width: 340
-      });
-      setGoogleSdkReady(true);
-      return true;
-    };
-
-    if (tryInitGoogleButton()) {
-      return () => {
-        cancelled = true;
-      };
     }
 
-    const timer = setInterval(() => {
-      if (tryInitGoogleButton()) {
-        clearInterval(timer);
-      }
-    }, 200);
+    const dob = authMode === "signup" ? String(formData.birthDate || "").trim() || null : null;
+    const selectedRole = role || "driver";
 
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [isOpen, authMode]);
+    try {
+      window.sessionStorage.setItem(
+        "parkit_google_pending",
+        JSON.stringify({
+          role: selectedRole || "driver",
+          date_of_birth: dob || null
+        })
+      );
+    } catch {}
+
+    const redirectUri = window.location.origin + window.location.pathname;
+    const oauthUrl =
+      `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(GOOGLE_CLIENT_ID)}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&response_type=token` +
+      `&scope=${encodeURIComponent("openid email profile")}` +
+      `&prompt=select_account`;
+
+    window.location.href = oauthUrl;
+  };
 
   if (!isOpen) return null;
 
@@ -763,62 +705,37 @@ export default function AuthModal({
                   {/* Continue with Google & Legal Policy Notice */}
                   {isPrimaryTabMode && (
                     <div className="pt-1">
-                      <div className="relative flex items-center justify-center my-3">
-                        <div className="border-t border-[#E2E8F0] w-full" />
-                        <span className="bg-[#FFFFFF] px-3 text-xs font-medium text-[#475569] relative">
-                          or
-                        </span>
+                      <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
+                        <div className="h-px flex-1 bg-slate-200" />
+                        <span>or</span>
+                        <div className="h-px flex-1 bg-slate-200" />
                       </div>
 
-                      {IS_GOOGLE_CLIENT_CONFIGURED ? (
-                        <div className="space-y-2">
-                          <div
-                            ref={googleBtnRef}
-                            className="flex justify-center min-h-[42px]"
+                      <button
+                        type="button"
+                        onClick={handleGoogleContinue}
+                        className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg shadow-sm hover:shadow text-sm font-medium text-[#0F172A] flex items-center justify-center gap-2.5 transition-all duration-150 cursor-pointer"
+                      >
+                        <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                           />
-                          {!googleSdkReady && (
-                            <button
-                              type="button"
-                              disabled
-                              className="w-full py-2.5 px-4 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-sm font-medium text-[#475569] flex items-center justify-center gap-2 opacity-75"
-                            >
-                              <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
-                              <span>Loading Google Sign-In...</span>
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isGoogleSubmitting || isSubmitting}
-                          onClick={() =>
-                            setErrorMessage(
-                              "Configure VITE_GOOGLE_CLIENT_ID in .env to enable Continue with Google."
-                            )
-                          }
-                          className="w-full py-2.5 px-4 bg-[#FFFFFF] hover:bg-slate-50 border border-[#E2E8F0] rounded-lg text-sm font-medium text-[#0F172A] flex items-center justify-center gap-2.5 transition-colors duration-150 disabled:opacity-60 cursor-pointer"
-                        >
-                          <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                            <path
-                              fill="#4285F4"
-                              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                            />
-                            <path
-                              fill="#34A853"
-                              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                            />
-                            <path
-                              fill="#FBBC05"
-                              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                            />
-                            <path
-                              fill="#EA4335"
-                              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                            />
-                          </svg>
-                          <span>Continue with Google</span>
-                        </button>
-                      )}
+                          <path
+                            fill="#34A853"
+                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                          />
+                        </svg>
+                        <span>Continue with Google</span>
+                      </button>
 
                       <p className="mt-3 text-[11px] text-center text-[#475569]">
                         By continuing, you agree to our{" "}

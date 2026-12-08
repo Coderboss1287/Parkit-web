@@ -263,14 +263,16 @@ app.post("/api/auth/login", async (c) => {
   return c.json({ token, user: serializePublicUser(row) }, 200);
 });
 
+const DEFAULT_GOOGLE_CLIENT_ID =
+  "998001117089-gcgri03h2ivlkh6lstvpbt08v6qcr21k.apps.googleusercontent.com";
+
 app.post("/api/auth/google", async (c) => {
   if (!c.env?.JWT_SECRET || String(c.env.JWT_SECRET).trim().length < 16) {
     return c.json({ error: "Server authentication is not configured." }, 503);
   }
-  const googleClientId = String(c.env?.GOOGLE_CLIENT_ID || "").trim();
-  if (!googleClientId) {
-    return c.json({ error: "Google authentication is not configured on the server." }, 503);
-  }
+  const expectedClientId = String(
+    c.env?.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID
+  ).trim();
 
   let body;
   try {
@@ -279,42 +281,109 @@ app.post("/api/auth/google", async (c) => {
     return c.json({ error: "Invalid JSON payload." }, 400);
   }
 
+  const accessToken = typeof body?.access_token === "string" ? body.access_token.trim() : "";
   const credential = typeof body?.credential === "string" ? body.credential.trim() : "";
-  if (!credential || credential.length > 8192) {
-    return c.json({ error: "A valid Google ID credential is required." }, 400);
+
+  if ((!accessToken && !credential) || accessToken.length > 8192 || credential.length > 8192) {
+    return c.json({ error: "A valid Google access_token or ID credential is required." }, 400);
   }
 
-  let tokenInfoRes;
-  try {
-    tokenInfoRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
-    );
-  } catch {
-    return c.json({ error: "Failed to verify Google token upstream." }, 502);
+  let verifiedEmailRaw = "";
+  let verifiedNameRaw = "";
+
+  if (accessToken) {
+    let tokenInfoRes;
+    try {
+      tokenInfoRes = await fetch(
+        `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+      );
+    } catch {
+      return c.json({ error: "Failed to verify Google access token upstream." }, 502);
+    }
+
+    if (!tokenInfoRes.ok) {
+      return c.json({ error: "Unauthorized: Invalid Google access token." }, 401);
+    }
+
+    let tokenInfo;
+    try {
+      tokenInfo = await tokenInfoRes.json();
+    } catch {
+      return c.json({ error: "Unauthorized: Malformed Google tokeninfo response." }, 401);
+    }
+
+    if (
+      !tokenInfo ||
+      (tokenInfo.aud !== expectedClientId && tokenInfo.azp !== expectedClientId)
+    ) {
+      return c.json({ error: "Unauthorized: Google access token client mismatch." }, 401);
+    }
+
+    let profileRes;
+    try {
+      profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+        headers: {
+          Authorization: `Bearer ${accessToken}`
+        }
+      });
+    } catch {
+      return c.json({ error: "Failed to fetch Google user profile upstream." }, 502);
+    }
+
+    if (!profileRes.ok) {
+      return c.json({ error: "Unauthorized: Failed to load Google user profile." }, 401);
+    }
+
+    let profile;
+    try {
+      profile = await profileRes.json();
+    } catch {
+      return c.json({ error: "Unauthorized: Malformed Google user profile response." }, 401);
+    }
+
+    const emailVerified = profile?.email_verified ?? tokenInfo?.email_verified;
+    if (emailVerified !== true && String(emailVerified).toLowerCase() !== "true") {
+      return c.json({ error: "Unauthorized: Google email address is not verified." }, 401);
+    }
+
+    verifiedEmailRaw = profile?.email || tokenInfo?.email || "";
+    verifiedNameRaw = profile?.name || "";
+  } else {
+    let tokenInfoRes;
+    try {
+      tokenInfoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+    } catch {
+      return c.json({ error: "Failed to verify Google token upstream." }, 502);
+    }
+
+    if (!tokenInfoRes.ok) {
+      return c.json({ error: "Unauthorized: Invalid Google ID token." }, 401);
+    }
+
+    let data;
+    try {
+      data = await tokenInfoRes.json();
+    } catch {
+      return c.json({ error: "Unauthorized: Malformed Google verification response." }, 401);
+    }
+
+    if (
+      !data ||
+      data.aud !== expectedClientId ||
+      String(data.email_verified).toLowerCase() !== "true"
+    ) {
+      return c.json({ error: "Unauthorized: Google token audience or email verification check failed." }, 401);
+    }
+
+    verifiedEmailRaw = data.email || "";
+    verifiedNameRaw = data.name || "";
   }
 
-  if (!tokenInfoRes.ok) {
-    return c.json({ error: "Unauthorized: Invalid Google ID token." }, 401);
-  }
-
-  let data;
-  try {
-    data = await tokenInfoRes.json();
-  } catch {
-    return c.json({ error: "Unauthorized: Malformed Google verification response." }, 401);
-  }
-
-  if (
-    !data ||
-    data.aud !== googleClientId ||
-    String(data.email_verified).toLowerCase() !== "true"
-  ) {
-    return c.json({ error: "Unauthorized: Google token audience or email verification check failed." }, 401);
-  }
-
-  const email = sanitizeEmail(data.email);
+  const email = sanitizeEmail(verifiedEmailRaw);
   if (!email) {
-    return c.json({ error: "Unauthorized: Verified email not present in Google token." }, 401);
+    return c.json({ error: "Unauthorized: Verified email not present in Google profile." }, 401);
   }
 
   let user = await c.env.DB.prepare(
@@ -333,7 +402,7 @@ app.post("/api/auth/google", async (c) => {
     }
 
     const requestedRole = body?.role === "owner" ? "owner" : "driver";
-    const fullName = sanitizeText(data.name || email.split("@")[0] || "PARKIT User", 100);
+    const fullName = sanitizeText(verifiedNameRaw || email.split("@")[0] || "PARKIT User", 100);
     const userId = crypto.randomUUID();
 
     await c.env.DB.prepare(
