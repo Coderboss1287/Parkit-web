@@ -263,6 +263,100 @@ app.post("/api/auth/login", async (c) => {
   return c.json({ token, user: serializePublicUser(row) }, 200);
 });
 
+app.post("/api/auth/google", async (c) => {
+  if (!c.env?.JWT_SECRET || String(c.env.JWT_SECRET).trim().length < 16) {
+    return c.json({ error: "Server authentication is not configured." }, 503);
+  }
+  const googleClientId = String(c.env?.GOOGLE_CLIENT_ID || "").trim();
+  if (!googleClientId) {
+    return c.json({ error: "Google authentication is not configured on the server." }, 503);
+  }
+
+  let body;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON payload." }, 400);
+  }
+
+  const credential = typeof body?.credential === "string" ? body.credential.trim() : "";
+  if (!credential || credential.length > 8192) {
+    return c.json({ error: "A valid Google ID credential is required." }, 400);
+  }
+
+  let tokenInfoRes;
+  try {
+    tokenInfoRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+    );
+  } catch {
+    return c.json({ error: "Failed to verify Google token upstream." }, 502);
+  }
+
+  if (!tokenInfoRes.ok) {
+    return c.json({ error: "Unauthorized: Invalid Google ID token." }, 401);
+  }
+
+  let data;
+  try {
+    data = await tokenInfoRes.json();
+  } catch {
+    return c.json({ error: "Unauthorized: Malformed Google verification response." }, 401);
+  }
+
+  if (
+    !data ||
+    data.aud !== googleClientId ||
+    String(data.email_verified).toLowerCase() !== "true"
+  ) {
+    return c.json({ error: "Unauthorized: Google token audience or email verification check failed." }, 401);
+  }
+
+  const email = sanitizeEmail(data.email);
+  if (!email) {
+    return c.json({ error: "Unauthorized: Verified email not present in Google token." }, 401);
+  }
+
+  let user = await c.env.DB.prepare(
+    "SELECT id, email, full_name, phone, role, created_at FROM users WHERE email = ?"
+  )
+    .bind(email)
+    .first();
+
+  if (!user) {
+    const birthDate = body?.date_of_birth ?? body?.birth_date ?? body?.birthDate;
+    if (birthDate !== undefined && birthDate !== null && String(birthDate).trim() !== "") {
+      const ageCheck = validateMinimumAge(String(birthDate), 13);
+      if (!ageCheck.valid) {
+        return c.json({ error: ageCheck.message }, 403);
+      }
+    }
+
+    const requestedRole = body?.role === "owner" ? "owner" : "driver";
+    const fullName = sanitizeText(data.name || email.split("@")[0] || "PARKIT User", 100);
+    const userId = crypto.randomUUID();
+
+    await c.env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash, full_name, phone, role) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+      .bind(userId, email, "GOOGLE_OAUTH", fullName || "PARKIT User", null, requestedRole)
+      .run();
+
+    user = await c.env.DB.prepare(
+      "SELECT id, email, full_name, phone, role, created_at FROM users WHERE id = ?"
+    )
+      .bind(userId)
+      .first();
+  }
+
+  const token = await signJwt(
+    { sub: user.id, email: user.email, role: user.role },
+    c.env.JWT_SECRET
+  );
+
+  return c.json({ token, user: serializePublicUser(user) }, 200);
+});
+
 app.get("/api/auth/me", requireAuth, (c) => {
   return c.json({ user: serializePublicUser(c.get("user")) }, 200);
 });

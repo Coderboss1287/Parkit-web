@@ -700,6 +700,16 @@ export function AppProvider({ children }) {
     return { user: sessionUser };
   };
 
+  const loginWithGoogle = async (payload) => {
+    if (!auth?.isApiConfigured) {
+      throw new Error("Configure VITE_API_URL in .env to enable Google Sign-In.");
+    }
+    const result = await auth.signInWithGoogle(payload);
+    setShowAuthModalState(false);
+    changeMode(authRedirectMode || "purpose_select", { bypassAuthGate: true });
+    return result;
+  };
+
   const verifyActiveSession = async () => {
     if (!user?.id) {
       setAuthInitialMode("login");
@@ -1293,6 +1303,7 @@ export function AppProvider({ children }) {
         setAuthRedirectMode,
         signup,
         login,
+        loginWithGoogle,
         logout,
         listings,
         setListings,

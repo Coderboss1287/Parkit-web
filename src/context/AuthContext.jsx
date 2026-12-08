@@ -152,6 +152,15 @@ export function AuthProvider({ children }) {
     return result;
   };
 
+  const signInWithGoogle = async (payload) => {
+    const result = await apiClient.googleAuth(payload);
+    if (result?.user) {
+      setUser(result.user);
+      setProfile(result.user);
+    }
+    return result;
+  };
+
   const signOut = async () => {
     apiClient.logout();
     clearStaleUserStorage();
@@ -181,6 +190,7 @@ export function AuthProvider({ children }) {
         isApiConfigured,
         signUp,
         signIn,
+        signInWithGoogle,
         signOut,
         refreshProfile
       }}

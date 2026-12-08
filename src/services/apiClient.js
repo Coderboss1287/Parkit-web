@@ -305,6 +305,37 @@ export async function login(email, password) {
   return data;
 }
 
+export async function googleAuth({ credential, role = "driver", date_of_birth, birthDate } = {}) {
+  const tokenStr = typeof credential === "string" ? credential.trim() : "";
+  if (!tokenStr) {
+    throw new Error("Missing Google sign-in credential.");
+  }
+
+  const rawDob = date_of_birth ?? birthDate;
+  let cleanDob;
+  if (rawDob !== undefined && rawDob !== null && String(rawDob).trim() !== "") {
+    const ageCheck = validateMinimumAge(String(rawDob), 13);
+    if (!ageCheck.valid) {
+      throw new Error(ageCheck.message);
+    }
+    cleanDob = ageCheck.normalizedBirthDate;
+  }
+
+  const data = await request("/api/auth/google", {
+    method: "POST",
+    body: {
+      credential: tokenStr,
+      role: role === "owner" ? "owner" : "driver",
+      ...(cleanDob ? { date_of_birth: cleanDob } : {})
+    }
+  });
+
+  if (data?.token) {
+    setStoredToken(data.token);
+  }
+  return data;
+}
+
 export async function getMe() {
   return request("/api/auth/me", { method: "GET" });
 }
@@ -508,6 +539,7 @@ export const apiClient = {
   request,
   signup,
   login,
+  googleAuth,
   getMe,
   logout,
   getListings,

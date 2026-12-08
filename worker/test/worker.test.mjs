@@ -178,6 +178,115 @@ test("Worker CORS, Fail-Closed Auth, Role Escalation Block & COPPA Age Gate", as
   assert.ok(loginOk.data.token);
 });
 
+test("Worker Google OAuth (/api/auth/google) Token Verification, COPPA Age Gate & Role Safety", async () => {
+  const env = {
+    ...createTestEnv(),
+    GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com"
+  };
+
+  // Fails closed when server GOOGLE_CLIENT_ID is missing
+  const unconfigured = await reqJson({ ...env, GOOGLE_CLIENT_ID: "" }, "POST", "/api/auth/google", {
+    body: { credential: "fake.google.token" }
+  });
+  assert.equal(unconfigured.status, 503);
+
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Non-200 tokeninfo response rejected with 401
+    globalThis.fetch = async () => new Response(JSON.stringify({ error_description: "Invalid Value" }), { status: 400 });
+    const badToken = await reqJson(env, "POST", "/api/auth/google", { body: { credential: "bad-token" } });
+    assert.equal(badToken.status, 401);
+
+    // 2. Audience mismatch rejected with 401
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ aud: "other-client.apps.googleusercontent.com", email: "alice@example.com", email_verified: "true", name: "Alice" }),
+        { status: 200 }
+      );
+    assert.equal(
+      (await reqJson(env, "POST", "/api/auth/google", { body: { credential: "wrong-aud" } })).status,
+      401
+    );
+
+    // 3. Unverified email rejected with 401
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ aud: env.GOOGLE_CLIENT_ID, email: "alice@example.com", email_verified: "false", name: "Alice" }),
+        { status: 200 }
+      );
+    assert.equal(
+      (await reqJson(env, "POST", "/api/auth/google", { body: { credential: "unverified-email" } })).status,
+      401
+    );
+
+    // 4. Valid Google token + underage date_of_birth rejected under COPPA (403)
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).startsWith("https://oauth2.googleapis.com/tokeninfo?id_token="));
+      return new Response(
+        JSON.stringify({
+          aud: env.GOOGLE_CLIENT_ID,
+          email: "young@example.com",
+          email_verified: "true",
+          name: "Young Kid"
+        }),
+        { status: 200 }
+      );
+    };
+    const underageGoogle = await reqJson(env, "POST", "/api/auth/google", {
+      body: { credential: "valid-token", role: "owner", date_of_birth: "2018-01-01" }
+    });
+    assert.equal(underageGoogle.status, 403);
+    const notInserted = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind("young@example.com").first();
+    assert.equal(notInserted, null);
+
+    // 5. Valid Google signup creates user with password_hash='GOOGLE_OAUTH', clamped role, and working JWT
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          aud: env.GOOGLE_CLIENT_ID,
+          email: "google-host@example.com",
+          email_verified: "true",
+          name: "Google Host"
+        }),
+        { status: 200 }
+      );
+    const createdGoogle = await reqJson(env, "POST", "/api/auth/google", {
+      body: { credential: "valid-token-host", role: "owner", date_of_birth: "1994-05-20" }
+    });
+    assert.equal(createdGoogle.status, 200);
+    assert.ok(createdGoogle.data.token);
+    assert.equal(createdGoogle.data.user.email, "google-host@example.com");
+    assert.equal(createdGoogle.data.user.full_name, "Google Host");
+    assert.equal(createdGoogle.data.user.role, "owner");
+
+    const rowInDb = await env.DB.prepare("SELECT password_hash, role FROM users WHERE email = ?")
+      .bind("google-host@example.com")
+      .first();
+    assert.equal(rowInDb.password_hash, "GOOGLE_OAUTH");
+    assert.equal(rowInDb.role, "owner");
+
+    // Password login cannot authenticate as GOOGLE_OAUTH account
+    const pwdAttempt = await reqJson(env, "POST", "/api/auth/login", {
+      body: { email: "google-host@example.com", password: "GOOGLE_OAUTH" }
+    });
+    assert.equal(pwdAttempt.status, 401);
+
+    // Returned JWT authenticates /api/auth/me cleanly
+    const meRes = await reqJson(env, "GET", "/api/auth/me", { token: createdGoogle.data.token });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.user.email, "google-host@example.com");
+
+    // Returning Google sign-in does not overwrite existing role even if different role sent
+    const repeatGoogle = await reqJson(env, "POST", "/api/auth/google", {
+      body: { credential: "valid-token-host", role: "driver" }
+    });
+    assert.equal(repeatGoogle.status, 200);
+    assert.equal(repeatGoogle.data.user.role, "owner");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("Worker Listings, Atomic Batch Bookings, Cross-User IDOR & PIN Verification", async () => {
   const env = createTestEnv();
 
