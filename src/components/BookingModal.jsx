@@ -771,6 +771,23 @@ export default function BookingModal({ isOpen, onClose, listing }) {
                   </div>
                 </div>
 
+                {/* Pre-Purchase Term, Non-Renewal & Cancellation Disclosure */}
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 leading-relaxed">
+                  {rentalType === "monthly" ? (
+                    <span>
+                      <strong className="text-slate-900">Monthly Pass Terms:</strong> Fixed 30-day one-time booking at{" "}
+                      <strong className="text-slate-900">₹{formatInr(rentalBreakdown.totalPayable)}</strong>. Does{" "}
+                      <strong className="text-slate-900">not</strong> auto-renew and no recurring charges apply. To cancel before check-in, open{" "}
+                      <strong className="text-slate-900">My Bookings → Cancel Booking</strong>.
+                    </span>
+                  ) : (
+                    <span>
+                      <strong className="text-slate-900">Booking Terms:</strong> One-time reservation (no recurring charges or auto-renewal). To cancel before check-in, open{" "}
+                      <strong className="text-slate-900">My Bookings → Cancel Booking</strong>.
+                    </span>
+                  )}
+                </div>
+
                 {/* Submit / Pay Button */}
                 <button
                   type="submit"

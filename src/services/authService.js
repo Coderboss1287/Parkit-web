@@ -8,7 +8,8 @@ import {
   sanitizeText,
   sanitizePhone,
   isValidOptionalPhone,
-  enforceActionCooldown
+  enforceActionCooldown,
+  validateMinimumAge
 } from "../utils/security";
 
 const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -28,7 +29,7 @@ export const authService = {
   /**
    * Register a new account with email, password, profile metadata, and role
    */
-  async signUp({ fullName, email, mobileNumber, password, confirmPassword, role = "driver" }) {
+  async signUp({ fullName, email, birthDate, mobileNumber, password, confirmPassword, role = "driver" }) {
     if (!isSupabaseConfigured) {
       throw new Error(
         "Supabase configuration is missing. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment."
@@ -36,6 +37,11 @@ export const authService = {
     }
 
     enforceActionCooldown("auth_signup", 1500);
+
+    const ageCheck = validateMinimumAge(birthDate, 13);
+    if (!ageCheck.valid) {
+      throw new Error(ageCheck.message);
+    }
 
     const cleanName = sanitizeText(fullName, { maxLength: 80 });
     const cleanEmail = sanitizeText(email, { maxLength: 254 }).toLowerCase();
@@ -69,6 +75,8 @@ export const authService = {
         data: {
           full_name: cleanName,
           mobile_number: cleanPhone || null,
+          birth_date: ageCheck.normalizedBirthDate,
+          age_verified: true,
           role: cleanRole
         }
       }

@@ -15,11 +15,14 @@ import {
   Car,
   Building2,
   Loader2,
-  Info
+  Info,
+  Calendar
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import ParkitLogo from "./ParkitLogo";
+import { validateMinimumAge } from "../utils/security";
+import LegalModal from "./LegalModal";
 
 export default function AuthModal({
   isOpen,
@@ -45,6 +48,7 @@ export default function AuthModal({
   const [formData, setFormData] = useState({
     name: "",
     email: "",
+    birthDate: "",
     password: "",
     confirmPassword: ""
   });
@@ -57,6 +61,8 @@ export default function AuthModal({
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
   const [showForgotSuccess, setShowForgotSuccess] = useState(false);
   const [showVerificationBanner, setShowVerificationBanner] = useState(false);
+  const [isCoppaBlocked, setIsCoppaBlocked] = useState(false);
+  const [legalTab, setLegalTab] = useState(null);
 
   // Sync mode with props / context when opened
   useEffect(() => {
@@ -71,6 +77,7 @@ export default function AuthModal({
       setShowForgotSuccess(false);
       setShowVerificationBanner(false);
       setIsSubmitting(false);
+      setIsCoppaBlocked(false);
     }
   }, [isOpen, initialMode, authInitialMode, isPasswordRecovery]);
 
@@ -160,12 +167,25 @@ export default function AuthModal({
 
     // 3. Sign Up Mode
     if (authMode === "signup") {
+      if (isCoppaBlocked) {
+        setErrorMessage("Sorry, you are not eligible to create a PARKIT account.");
+        return;
+      }
       if (!formData.name?.trim() || formData.name.trim().length < 2) {
         setErrorMessage("Please enter your full name.");
         return;
       }
       if (!validateEmail(formData.email)) {
         setErrorMessage("Please enter a valid email address.");
+        return;
+      }
+      const ageCheck = validateMinimumAge(formData.birthDate, 13);
+      if (!ageCheck.valid) {
+        if (ageCheck.code === "UNDER_MINIMUM_AGE") {
+          setIsCoppaBlocked(true);
+          setFormData((prev) => ({ ...prev, birthDate: "", password: "", confirmPassword: "" }));
+        }
+        setErrorMessage(ageCheck.message);
         return;
       }
       if (formData.password.length < 6) {
@@ -186,6 +206,7 @@ export default function AuthModal({
         const result = await signup({
           name: formData.name.trim(),
           email: formData.email.trim().toLowerCase(),
+          birthDate: ageCheck.normalizedBirthDate,
           phone: null,
           password: formData.password,
           confirmPassword: formData.confirmPassword,
@@ -551,6 +572,32 @@ export default function AuthModal({
                     </div>
                   )}
 
+                  {/* Neutral COPPA Age Gate: Date of Birth (Sign Up only, no minimum age hint) */}
+                  {authMode === "signup" && (
+                    <div>
+                      <label htmlFor="auth-birth-date" className="block text-xs font-medium text-[#475569] mb-1">
+                        Date of Birth *
+                      </label>
+                      <div className="relative">
+                        <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                        <input
+                          id="auth-birth-date"
+                          type="date"
+                          required
+                          min="1900-01-01"
+                          max={new Date().toISOString().split("T")[0]}
+                          disabled={isSubmitting || isCoppaBlocked}
+                          value={formData.birthDate}
+                          onChange={(e) => {
+                            setFormData({ ...formData, birthDate: e.target.value });
+                            if (errorMessage) setErrorMessage("");
+                          }}
+                          className="w-full pl-9 pr-3 py-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#1D4ED8] transition-colors duration-150 disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {/* Password (Sign In, Sign Up, Recovery) */}
                   {authMode !== "forgot" && (
                     <div>
@@ -716,6 +763,21 @@ export default function AuthModal({
                           {isGoogleSubmitting ? "Connecting..." : "Continue with Google"}
                         </span>
                       </button>
+                      <p className="mt-3 text-[11px] text-center text-[#475569]">
+                        By continuing, you agree to our{" "}
+                        <button type="button" onClick={() => setLegalTab("terms")} className="text-[#1D4ED8] hover:underline cursor-pointer">
+                          Terms
+                        </button>
+                        {", "}
+                        <button type="button" onClick={() => setLegalTab("privacy")} className="text-[#1D4ED8] hover:underline cursor-pointer">
+                          Privacy Policy
+                        </button>
+                        {", and "}
+                        <button type="button" onClick={() => setLegalTab("dmca")} className="text-[#1D4ED8] hover:underline cursor-pointer">
+                          DMCA Policy
+                        </button>
+                        .
+                      </p>
                     </div>
                   )}
                 </motion.form>
@@ -757,6 +819,11 @@ export default function AuthModal({
           </footer>
         )}
       </div>
+      <LegalModal
+        isOpen={Boolean(legalTab)}
+        initialTab={legalTab || "privacy"}
+        onClose={() => setLegalTab(null)}
+      />
     </AnimatePresence>
   );
 }

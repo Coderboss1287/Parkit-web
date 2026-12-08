@@ -9,7 +9,8 @@ import {
   sanitizeText,
   isValidCoordinate,
   isAllowedBackendOrigin,
-  constantTimeEqual
+  constantTimeEqual,
+  validateMinimumAge
 } from "../utils/security";
 
 const DEFAULT_API_URL = isAllowedBackendOrigin(import.meta.env.VITE_ATLAS_API_URL)
@@ -1515,6 +1516,13 @@ class AtlasMapsClient {
     const password = userData.password;
     const confirmPassword = userData.confirmPassword;
     const safeRole = userData.role === "owner" ? "owner" : "driver";
+
+    const ageCheck = validateMinimumAge(userData.birthDate, 13);
+    if (!ageCheck.valid) {
+      const err = new Error(ageCheck.message);
+      err.status = 400;
+      throw err;
+    }
 
     if (!name || name.length < 2) {
       const err = new Error("Please enter your full name.");

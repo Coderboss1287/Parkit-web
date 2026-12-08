@@ -1,9 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
 import { useApp } from "../context/AppContext";
 import ParkitLogo from "./ParkitLogo";
+import LegalModal from "./LegalModal";
+import { LEGAL_CONFIG } from "../utils/legalConfig";
 
 export default function Footer() {
   const { changeMode } = useApp();
+  const [legalTab, setLegalTab] = useState(null);
 
   return (
     <footer className="bg-white text-slate-600 pt-14 pb-10 border-t border-slate-200">
@@ -130,14 +133,49 @@ export default function Footer() {
         </div>
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>© 2026 PARKIT Technologies India Pvt. Ltd.</p>
-          <div className="flex items-center gap-5">
-            <span className="hover:text-slate-900 transition-colors cursor-pointer">Privacy</span>
-            <span className="hover:text-slate-900 transition-colors cursor-pointer">Terms</span>
-            <span className="hover:text-slate-900 transition-colors cursor-pointer">Security</span>
+          <div>
+            <p>© 2026 {LEGAL_CONFIG.entityName}</p>
+            {LEGAL_CONFIG.physicalAddress && (
+              <p className="text-[11px] text-slate-400 mt-0.5">{LEGAL_CONFIG.physicalAddress}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-5">
+            <button
+              type="button"
+              onClick={() => setLegalTab("privacy")}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              Privacy
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab("terms")}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab("security")}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              Security
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab("dmca")}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              DMCA / Copyright
+            </button>
           </div>
         </div>
       </div>
+      <LegalModal
+        isOpen={Boolean(legalTab)}
+        initialTab={legalTab || "privacy"}
+        onClose={() => setLegalTab(null)}
+      />
     </footer>
   );
 }

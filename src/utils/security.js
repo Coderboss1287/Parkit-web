@@ -215,6 +215,60 @@ export function canUserCheckInBooking(booking, parentListing, actorUser, { allow
 }
 
 /**
+ * Neutral COPPA age-gate validator. Rejects invalid, future, or underage (< minimumAge) dates.
+ */
+export function validateMinimumAge(birthDateStr, minimumAge = 13, referenceDate = new Date()) {
+  if (typeof birthDateStr !== "string") {
+    return { valid: false, code: "INVALID_DOB", message: "Please enter a valid date of birth." };
+  }
+  const trimmed = birthDateStr.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    return { valid: false, code: "INVALID_DOB", message: "Please enter a valid date of birth." };
+  }
+
+  const year = Number.parseInt(match[1], 10);
+  const month = Number.parseInt(match[2], 10);
+  const day = Number.parseInt(match[3], 10);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day ||
+    year < 1900
+  ) {
+    return { valid: false, code: "INVALID_DOB", message: "Please enter a valid date of birth." };
+  }
+
+  const refYear = referenceDate.getUTCFullYear();
+  const refMonth = referenceDate.getUTCMonth() + 1;
+  const refDay = referenceDate.getUTCDate();
+  if (
+    year > refYear ||
+    (year === refYear && month > refMonth) ||
+    (year === refYear && month === refMonth && day > refDay)
+  ) {
+    return { valid: false, code: "INVALID_DOB", message: "Please enter a valid date of birth." };
+  }
+
+  let age = refYear - year;
+  if (refMonth < month || (refMonth === month && refDay < day)) {
+    age -= 1;
+  }
+
+  if (age < minimumAge) {
+    return {
+      valid: false,
+      code: "UNDER_MINIMUM_AGE",
+      message: "Sorry, you are not eligible to create a PARKIT account."
+    };
+  }
+
+  return { valid: true, age, normalizedBirthDate: trimmed };
+}
+
+/**
  * Generates a cryptographically strong, unbiased 4-digit Gate PIN [1000..9999].
  */
 export function generateSecureGatePin() {

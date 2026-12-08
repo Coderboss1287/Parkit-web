@@ -11,6 +11,7 @@ import {
   maskPhoneNumber,
   constantTimeEqual,
   generateSecureGatePin,
+  validateMinimumAge,
   isAuthorizedListingOwnerForUser,
   canUserCancelBooking,
   canUserCheckInBooking
@@ -149,4 +150,57 @@ test("Repository Hygiene & Regression: no predictable PIN derivation, insecure .
       }
     }
   }
+});
+
+test("Legal & Compliance: COPPA neutral age-gate validation rejects under-13 and invalid DOB", () => {
+  const ref = new Date(Date.UTC(2026, 11, 8)); // 2026-12-08
+
+  // Exact 13th birthday passes
+  const exact13 = validateMinimumAge("2013-12-08", 13, ref);
+  assert.equal(exact13.valid, true);
+  assert.equal(exact13.age, 13);
+
+  // Adult passes
+  assert.equal(validateMinimumAge("1995-04-15", 13, ref).valid, true);
+
+  // One day shy of 13 fails with UNDER_MINIMUM_AGE
+  const almost13 = validateMinimumAge("2013-12-09", 13, ref);
+  assert.equal(almost13.valid, false);
+  assert.equal(almost13.code, "UNDER_MINIMUM_AGE");
+
+  // Child fails
+  const child = validateMinimumAge("2018-01-10", 13, ref);
+  assert.equal(child.valid, false);
+  assert.equal(child.code, "UNDER_MINIMUM_AGE");
+
+  // Invalid calendar dates and future dates fail
+  assert.equal(validateMinimumAge("2010-02-30", 13, ref).code, "INVALID_DOB");
+  assert.equal(validateMinimumAge("2030-01-01", 13, ref).code, "INVALID_DOB");
+  assert.equal(validateMinimumAge("", 13, ref).code, "INVALID_DOB");
+});
+
+test("Legal & Compliance: fonts self-hosted cleanly, zero Google Fonts external requests, disclosures wired", () => {
+  for (const filePath of [
+    path.join(ROOT_DIR, "index.html"),
+    path.join(ROOT_DIR, "vite.config.js"),
+    path.join(ROOT_DIR, "dist", "index.html")
+  ]) {
+    if (fs.existsSync(filePath)) {
+      const content = fs.readFileSync(filePath, "utf8");
+      assert.equal(/fonts\.googleapis\.com/i.test(content), false, `${filePath} must not reference fonts.googleapis.com`);
+      assert.equal(/fonts\.gstatic\.com/i.test(content), false, `${filePath} must not reference fonts.gstatic.com`);
+    }
+  }
+
+  const distAssetsDir = path.join(ROOT_DIR, "dist", "assets");
+  if (fs.existsSync(distAssetsDir)) {
+    const woff2Fonts = fs.readdirSync(distAssetsDir).filter((f) => f.includes("plus-jakarta-sans") && f.endsWith(".woff2"));
+    assert.ok(woff2Fonts.length >= 6, "Self-hosted plus-jakarta-sans .woff2 font assets must be bundled into dist/assets");
+  }
+
+  const bookingSrc = fs.readFileSync(path.join(ROOT_DIR, "src", "components", "BookingModal.jsx"), "utf8");
+  assert.equal(/auto-renew/i.test(bookingSrc) && /Cancel Booking/i.test(bookingSrc), true, "BookingModal must show non-auto-renewing terms and cancel steps near CTA");
+
+  const footerSrc = fs.readFileSync(path.join(ROOT_DIR, "src", "components", "Footer.jsx"), "utf8");
+  assert.equal(footerSrc.includes("LegalModal") && /DMCA/i.test(footerSrc), true, "Footer must link to interactive Privacy/Terms/DMCA disclosures");
 });

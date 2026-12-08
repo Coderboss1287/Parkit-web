@@ -61,7 +61,7 @@ create trigger trg_protect_profile_role
   for each row
   execute function public.prevent_profile_role_escalation();
 
--- Block client metadata from ever self-assigning 'admin' on signup
+-- Block client metadata from ever self-assigning 'admin' on signup & enforce server-side COPPA age gate
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -72,6 +72,9 @@ declare
   assigned_role text;
   assigned_name text;
   assigned_phone text;
+  v_birth_date_raw text;
+  v_birth_date date;
+  v_provider text;
   legacy_rec record;
 begin
   select * into legacy_rec
@@ -92,6 +95,28 @@ begin
         claimed_by_uuid = new.id
     where legacy_id = legacy_rec.legacy_id;
   else
+    v_provider := lower(coalesce(new.raw_app_meta_data->>'provider', 'email'));
+    v_birth_date_raw := trim(coalesce(new.raw_user_meta_data->>'birth_date', ''));
+
+    if v_birth_date_raw != '' then
+      if v_birth_date_raw ~ '^\d{4}-\d{2}-\d{2}$' then
+        begin
+          v_birth_date := v_birth_date_raw::date;
+        exception when others then
+          v_birth_date := null;
+        end;
+      else
+        v_birth_date := null;
+      end if;
+      if v_birth_date is null or v_birth_date > current_date or age(current_date, v_birth_date) < interval '13 years' then
+        raise exception 'Account registration denied: minimum age requirement not met.'
+          using errcode = '42501';
+      end if;
+    elsif v_provider = 'email' then
+      raise exception 'Account registration denied: valid date of birth eligibility is required.'
+        using errcode = '42501';
+    end if;
+
     assigned_name := coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', 'PARKIT User');
     assigned_phone := new.raw_user_meta_data->>'mobile_number';
     assigned_role := coalesce(new.raw_user_meta_data->>'role', 'driver');

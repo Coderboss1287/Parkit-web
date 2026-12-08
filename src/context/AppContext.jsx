@@ -634,6 +634,7 @@ export function AppProvider({ children }) {
       const result = await auth.signUp({
         fullName: userData.name,
         email: userData.email,
+        birthDate: userData.birthDate,
         mobileNumber: userData.phone,
         password: userData.password,
         confirmPassword: userData.confirmPassword,
