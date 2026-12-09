@@ -4,7 +4,7 @@
  * and clears the stored token strictly on HTTP 401 responses.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import {
   apiClient,
   isApiConfigured,
@@ -34,89 +34,16 @@ function clearStaleUserStorage() {
   } catch {}
 }
 
-// Deduplicate OAuth redirect fragment exchange across React.StrictMode double-mounts
-let inFlightGoogleOAuthPromise = null;
-
-function consumeGoogleOAuthRedirect() {
-  if (inFlightGoogleOAuthPromise) {
-    return inFlightGoogleOAuthPromise;
-  }
-  if (typeof window === "undefined") return null;
-
-  const rawHash = window.location.hash || "";
-  if (!rawHash.includes("access_token=")) {
-    const errParams = new URLSearchParams(rawHash.replace(/^#/, ""));
-    const oauthErr = errParams.get("error");
-    if (oauthErr) {
-      try {
-        window.sessionStorage.removeItem(GOOGLE_PENDING_STORAGE_KEY);
-      } catch {}
-      window.location.hash = "#/explore";
-      return Promise.reject(
-        new Error(
-          oauthErr === "access_denied"
-            ? "Google sign-in was cancelled."
-            : "Google sign-in failed. Please try again."
-        )
-      );
-    }
-    return null;
-  }
-
-  const hashParams = new URLSearchParams(rawHash.replace(/^#/, ""));
-  const accessToken = (hashParams.get("access_token") || "").trim();
-  if (!accessToken) {
-    return null;
-  }
-
-  let pending = { role: "driver", date_of_birth: null };
-  try {
-    const rawPending = window.sessionStorage.getItem(GOOGLE_PENDING_STORAGE_KEY);
-    window.sessionStorage.removeItem(GOOGLE_PENDING_STORAGE_KEY);
-    if (rawPending) {
-      const parsed = JSON.parse(rawPending);
-      if (parsed && typeof parsed === "object") {
-        pending = {
-          role: parsed.role === "owner" ? "owner" : "driver",
-          date_of_birth: parsed.date_of_birth || null
-        };
-      }
-    }
-  } catch {}
-
-  inFlightGoogleOAuthPromise = apiClient
-    .googleAuth({
-      access_token: accessToken,
-      role: pending.role,
-      ...(pending.date_of_birth ? { date_of_birth: pending.date_of_birth } : {})
-    })
-    .then((result) => {
-      if (result?.token) {
-        setStoredToken(result.token);
-      }
-      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
-      safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "explore");
-      safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, "landing");
-      window.location.hash = "#/explore";
-      return result;
-    })
-    .catch((err) => {
-      safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
-      window.location.hash = "#/explore";
-      throw err;
-    })
-    .finally(() => {
-      inFlightGoogleOAuthPromise = null;
-    });
-
-  return inFlightGoogleOAuthPromise;
-}
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [googleAuthError, setGoogleAuthError] = useState("");
+  const [isExchangingGoogleToken, setIsExchangingGoogleToken] = useState(() =>
+    typeof window !== "undefined" && (window.location.hash || "").includes("access_token=")
+  );
+  const handledOAuthRef = useRef(false);
+  const inFlightOAuthRef = useRef(null);
 
   const clearGoogleAuthError = useCallback(() => {
     setGoogleAuthError("");
@@ -143,6 +70,9 @@ export function AuthProvider({ children }) {
     } catch (err) {
       // Clear token strictly on 401 Unauthorized; preserve token across transient network/5xx errors
       if (err?.status === 401) {
+        try {
+          window.localStorage.removeItem("parkit_token");
+        } catch {}
         clearStoredToken();
         setUser(null);
         setProfile(null);
@@ -158,28 +88,109 @@ export function AuthProvider({ children }) {
     async function restoreSession() {
       clearStaleUserStorage();
 
-      const oauthPromise = consumeGoogleOAuthRedirect();
-      if (oauthPromise) {
+      // Execute Google OAuth fragment exchange strictly once per page load
+      if (!handledOAuthRef.current && typeof window !== "undefined") {
+        const rawHash = window.location.hash || "";
+        if (rawHash.includes("access_token=")) {
+          handledOAuthRef.current = true;
+          const hashParams = new URLSearchParams(rawHash.replace(/^#/, ""));
+          const accessToken = (hashParams.get("access_token") || "").trim();
+
+          // Immediately strip #access_token= from URL before routers react
+          try {
+            if (window.history?.replaceState) {
+              window.history.replaceState(null, "", `${window.location.pathname}#/explore`);
+            } else {
+              window.location.hash = "#/explore";
+            }
+          } catch {}
+
+          let pending = { role: "driver", date_of_birth: null };
+          try {
+            const rawPending = window.sessionStorage.getItem(GOOGLE_PENDING_STORAGE_KEY);
+            window.sessionStorage.removeItem(GOOGLE_PENDING_STORAGE_KEY);
+            if (rawPending) {
+              const parsed = JSON.parse(rawPending);
+              if (parsed && typeof parsed === "object") {
+                pending = {
+                  role: parsed.role === "owner" ? "owner" : "driver",
+                  date_of_birth: parsed.date_of_birth || null
+                };
+              }
+            }
+          } catch {}
+
+          safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
+          safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "explore");
+          safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, "landing");
+
+          if (accessToken) {
+            inFlightOAuthRef.current = apiClient
+              .googleAuth({
+                access_token: accessToken,
+                role: pending.role,
+                ...(pending.date_of_birth ? { date_of_birth: pending.date_of_birth } : {})
+              })
+              .then((result) => {
+                if (result?.token) {
+                  setStoredToken(result.token);
+                }
+                return result;
+              });
+          } else {
+            inFlightOAuthRef.current = Promise.reject(
+              new Error("Google sign-in did not return an access token.")
+            );
+          }
+        } else {
+          const errParams = new URLSearchParams(rawHash.replace(/^#/, ""));
+          const oauthErr = errParams.get("error");
+          if (oauthErr) {
+            handledOAuthRef.current = true;
+            try {
+              window.sessionStorage.removeItem(GOOGLE_PENDING_STORAGE_KEY);
+            } catch {}
+            try {
+              if (window.history?.replaceState) {
+                window.history.replaceState(null, "", `${window.location.pathname}#/explore`);
+              } else {
+                window.location.hash = "#/explore";
+              }
+            } catch {}
+            const readableErr =
+              oauthErr === "access_denied"
+                ? "Google sign-in was cancelled."
+                : "Google sign-in failed. Please try again.";
+            inFlightOAuthRef.current = Promise.reject(new Error(readableErr));
+          }
+        }
+      }
+
+      if (inFlightOAuthRef.current) {
+        if (isMounted) setIsExchangingGoogleToken(true);
         try {
-          const result = await oauthPromise;
+          const result = await inFlightOAuthRef.current;
           const loadedUser = result?.user || null;
           if (isMounted) {
             setUser(loadedUser);
             setProfile(loadedUser);
             setGoogleAuthError("");
+            setIsExchangingGoogleToken(false);
             setLoading(false);
           }
-          return;
         } catch (err) {
           if (isMounted) {
             setUser(null);
             setProfile(null);
             setGoogleAuthError(err?.message || "Google sign-in failed. Please try again.");
+            setIsExchangingGoogleToken(false);
             setLoading(false);
           }
-          return;
         }
+        return;
       }
+
+      if (isMounted) setIsExchangingGoogleToken(false);
 
       const token = getStoredToken();
       if (!token) {
@@ -206,8 +217,11 @@ export function AuthProvider({ children }) {
           setProfile(loadedUser);
         }
       } catch (err) {
-        // Clear stored token strictly on HTTP 401
+        // Clear stored token strictly on HTTP 401 and stop loading without redirecting or reloading
         if (err?.status === 401) {
+          try {
+            window.localStorage.removeItem("parkit_token");
+          } catch {}
           clearStoredToken();
           clearStaleUserStorage();
           if (isMounted) {
@@ -273,6 +287,7 @@ export function AuthProvider({ children }) {
   };
 
   const signOut = async () => {
+    inFlightOAuthRef.current = null;
     apiClient.logout();
     clearStaleUserStorage();
     setUser(null);
@@ -301,6 +316,7 @@ export function AuthProvider({ children }) {
         isApiConfigured,
         googleAuthError,
         clearGoogleAuthError,
+        isExchangingGoogleToken,
         signUp,
         signIn,
         signInWithGoogle,

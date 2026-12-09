@@ -16,8 +16,14 @@ import {
 
 const ALLOWED_ORIGINS = [
   "https://coderboss1287.github.io",
-  "http://localhost:5173"
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173"
 ];
+
+const AUTH_ROUTES_CORS_METHODS = "GET, POST, PUT, DELETE, OPTIONS";
+const AUTH_ROUTES_CORS_HEADERS = "Content-Type, Authorization";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const IMAGE_KEY_REGEX = /^img-[0-9a-f-]{36}\.(png|jpg|webp)$/;
@@ -32,16 +38,63 @@ app.use("*", async (c, next) => {
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 });
 
-// Strict origin allowlist CORS
+// Permissive CORS for auth endpoints (/api/auth/*) so preflight & JSON errors never fail on Origin/4xx/5xx
+app.use("/api/auth/*", async (c, next) => {
+  const reqOrigin = c.req.header("Origin");
+  const allowOrigin = reqOrigin || "*";
+
+  if (c.req.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": allowOrigin,
+        "Access-Control-Allow-Methods": AUTH_ROUTES_CORS_METHODS,
+        "Access-Control-Allow-Headers": AUTH_ROUTES_CORS_HEADERS,
+        "Access-Control-Max-Age": "86400"
+      }
+    });
+  }
+
+  await next();
+  c.header("Access-Control-Allow-Origin", allowOrigin);
+  c.header("Access-Control-Allow-Methods", AUTH_ROUTES_CORS_METHODS);
+  c.header("Access-Control-Allow-Headers", AUTH_ROUTES_CORS_HEADERS);
+});
+
+// Strict origin allowlist CORS for general API routes
 app.use(
   "/api/*",
-  cors({
-    origin: (origin) => (ALLOWED_ORIGINS.includes(origin) ? origin : ""),
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
-    maxAge: 86400
-  })
+  async (c, next) => {
+    if (c.req.path.startsWith("/api/auth/")) {
+      return next();
+    }
+    return cors({
+      origin: (origin) => (ALLOWED_ORIGINS.includes(origin) ? origin : ""),
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowHeaders: ["Content-Type", "Authorization"],
+      maxAge: 86400
+    })(c, next);
+  }
 );
+
+app.onError((err, c) => {
+  const isAuthPath = c.req.path.startsWith("/api/auth/");
+  const reqOrigin = c.req.header("Origin");
+  const headers = {
+    "Content-Type": "application/json"
+  };
+  if (isAuthPath) {
+    headers["Access-Control-Allow-Origin"] = reqOrigin || "*";
+    headers["Access-Control-Allow-Methods"] = AUTH_ROUTES_CORS_METHODS;
+    headers["Access-Control-Allow-Headers"] = AUTH_ROUTES_CORS_HEADERS;
+  } else if (reqOrigin && ALLOWED_ORIGINS.includes(reqOrigin)) {
+    headers["Access-Control-Allow-Origin"] = reqOrigin;
+  }
+  return new Response(
+    JSON.stringify({ error: "Internal server error." }),
+    { status: 500, headers }
+  );
+});
 
 function serializePublicUser(row) {
   if (!row) return null;
@@ -53,6 +106,46 @@ function serializePublicUser(row) {
     role: row.role || "driver",
     created_at: row.created_at || null
   };
+}
+
+async function usersTableHasDobColumn(db) {
+  try {
+    const info = await db.prepare("PRAGMA table_info(users)").all();
+    const cols = Array.isArray(info?.results) ? info.results : [];
+    return cols.some((col) => String(col?.name || "").toLowerCase() === "date_of_birth");
+  } catch {
+    return false;
+  }
+}
+
+async function insertUserSafely(
+  db,
+  { id, email, passwordHash, fullName, phone, role, dateOfBirth = "2000-01-01" }
+) {
+  const safeRole = role === "owner" ? "owner" : "driver";
+  const safeDob = dateOfBirth && String(dateOfBirth).trim() ? String(dateOfBirth).trim() : "2000-01-01";
+  const hasDob = await usersTableHasDobColumn(db);
+
+  if (hasDob) {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO users (id, email, password_hash, full_name, phone, role, date_of_birth) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      )
+      .bind(id, email, passwordHash, fullName || "PARKIT User", phone ?? null, safeRole, safeDob)
+      .run();
+  } else {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO users (id, email, password_hash, full_name, phone, role) VALUES (?, ?, ?, ?, ?, ?)"
+      )
+      .bind(id, email, passwordHash, fullName || "PARKIT User", phone ?? null, safeRole)
+      .run();
+  }
+
+  return db
+    .prepare("SELECT id, email, full_name, phone, role, created_at FROM users WHERE email = ?")
+    .bind(email)
+    .first();
 }
 
 function parseListingRow(row) {
@@ -183,11 +276,13 @@ app.post("/api/auth/signup", async (c) => {
   if (password.length < 6 || password.length > 128) {
     return c.json({ error: "Password must be between 6 and 128 characters." }, 400);
   }
+  let normalizedBirthDate = "2000-01-01";
   if (birthDate !== undefined && birthDate !== null && String(birthDate).trim() !== "") {
     const ageCheck = validateMinimumAge(String(birthDate), 13);
     if (!ageCheck.valid) {
       return c.json({ error: ageCheck.message }, 403);
     }
+    normalizedBirthDate = ageCheck.normalizedBirthDate;
   }
 
   const existing = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?")
@@ -200,17 +295,15 @@ app.post("/api/auth/signup", async (c) => {
   const userId = crypto.randomUUID();
   const passwordHash = await hashPassword(password);
 
-  await c.env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash, full_name, phone, role) VALUES (?, ?, ?, ?, ?, ?)"
-  )
-    .bind(userId, email, passwordHash, fullName || "PARKIT User", phone, role)
-    .run();
-
-  const createdUser = await c.env.DB.prepare(
-    "SELECT id, email, full_name, phone, role, created_at FROM users WHERE id = ?"
-  )
-    .bind(userId)
-    .first();
+  const createdUser = await insertUserSafely(c.env.DB, {
+    id: userId,
+    email,
+    passwordHash,
+    fullName: fullName || "PARKIT User",
+    phone,
+    role,
+    dateOfBirth: normalizedBirthDate
+  });
 
   const token = await signJwt(
     { sub: createdUser.id, email: createdUser.email, role: createdUser.role },
@@ -393,29 +486,29 @@ app.post("/api/auth/google", async (c) => {
     .first();
 
   if (!user) {
-    const birthDate = body?.date_of_birth ?? body?.birth_date ?? body?.birthDate;
-    if (birthDate !== undefined && birthDate !== null && String(birthDate).trim() !== "") {
-      const ageCheck = validateMinimumAge(String(birthDate), 13);
+    const rawBirthDate = body?.date_of_birth ?? body?.birth_date ?? body?.birthDate;
+    let safeBirthDate = "2000-01-01";
+    if (rawBirthDate !== undefined && rawBirthDate !== null && String(rawBirthDate).trim() !== "") {
+      const ageCheck = validateMinimumAge(String(rawBirthDate), 13);
       if (!ageCheck.valid) {
-        return c.json({ error: ageCheck.message }, 403);
+        return c.json({ error: "You must be at least 13 years old." }, 400);
       }
+      safeBirthDate = ageCheck.normalizedBirthDate;
     }
 
     const requestedRole = body?.role === "owner" ? "owner" : "driver";
     const fullName = sanitizeText(verifiedNameRaw || email.split("@")[0] || "PARKIT User", 100);
     const userId = crypto.randomUUID();
 
-    await c.env.DB.prepare(
-      "INSERT INTO users (id, email, password_hash, full_name, phone, role) VALUES (?, ?, ?, ?, ?, ?)"
-    )
-      .bind(userId, email, "GOOGLE_OAUTH", fullName || "PARKIT User", null, requestedRole)
-      .run();
-
-    user = await c.env.DB.prepare(
-      "SELECT id, email, full_name, phone, role, created_at FROM users WHERE id = ?"
-    )
-      .bind(userId)
-      .first();
+    user = await insertUserSafely(c.env.DB, {
+      id: userId,
+      email,
+      passwordHash: "GOOGLE_OAUTH",
+      fullName: fullName || "PARKIT User",
+      phone: null,
+      role: requestedRole,
+      dateOfBirth: safeBirthDate
+    });
   }
 
   const token = await signJwt(

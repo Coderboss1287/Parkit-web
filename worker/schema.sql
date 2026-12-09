@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT,
   phone TEXT,
   role TEXT DEFAULT 'driver',
+  date_of_birth TEXT DEFAULT '2000-01-01',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 

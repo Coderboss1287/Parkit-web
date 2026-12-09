@@ -44,7 +44,7 @@ function AppContent() {
     setShowAIAssistant
   } = useApp();
 
-  const { isPasswordRecovery, googleAuthError } = useAuth();
+  const { isPasswordRecovery, googleAuthError, isExchangingGoogleToken } = useAuth();
   const [entryStage, setEntryStage] = useState(() =>
     hasDeepLinkOrSavedSession() ? "site" : "intro"
   ); // 'intro' | 'auth' | 'site'
@@ -83,11 +83,8 @@ function AppContent() {
       return;
     }
 
-    if (entryStage === "site") {
+    if (entryStage === "site" && !authLoading) {
       safeSetSessionItem(STORAGE_KEYS_NAV.INTRO_SEEN, "true");
-      if (!window.location.hash) {
-        syncUrlHashForTab(showMyBookings ? "bookings" : modeToTab(activeMode), { replace: true });
-      }
     }
 
     if (entryStage === "site" && user && showAuthModal && !isPasswordRecovery) {
@@ -146,8 +143,8 @@ function AppContent() {
     setEntryStage("site");
   };
 
-  // Hold cleanly on a lightweight spinner while Supabase finishes session restoration
-  // on initial check or when restoring a protected tab/hash so we never kick users to Intro prematurely.
+  // Hold cleanly on a lightweight spinner while restoring a protected route or OAuth callback
+  // Never block `/` (landing intro) or `#/explore` for logged-out users when authLoading is true without a token/callback.
   const currentHashTab =
     typeof window !== "undefined" ? parseTabFromHash(window.location.hash) : null;
   const isGoogleOAuthCallback =
@@ -155,7 +152,7 @@ function AppContent() {
   const isWaitingProtectedRestore =
     entryStage === "site" && (activeMode !== "landing" || currentHashTab === "bookings");
 
-  if (authLoading && (entryStage === "intro" || isWaitingProtectedRestore || isGoogleOAuthCallback)) {
+  if (authLoading && (isWaitingProtectedRestore || isGoogleOAuthCallback || isExchangingGoogleToken)) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] text-[#0F172A] px-4">
         <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-[#1D4ED8] animate-spin mb-3" />

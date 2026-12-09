@@ -494,7 +494,12 @@ export function AppProvider({ children }) {
         localStorage.removeItem(STORAGE_KEYS.MESSAGES);
       } catch {}
       if (activeMode !== "landing") {
-        setActiveMode("landing", { replaceHash: true });
+        setActiveModeState("landing");
+        safeSetSessionItem(STORAGE_KEYS_NAV.LAST_MODE, "landing");
+        safeSetSessionItem(STORAGE_KEYS_NAV.ACTIVE_TAB, "explore");
+        if (typeof window !== "undefined" && parseTabFromHash(window.location.hash)) {
+          syncUrlHashForTab("explore", { replace: true });
+        }
       }
     } else {
       try {

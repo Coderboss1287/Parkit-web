@@ -186,11 +186,29 @@ test("Worker Google OAuth (/api/auth/google) Access Token & ID Token Verificatio
     GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com"
   };
 
+  // Auth CORS preflight & response headers on /api/auth/*
+  for (const authRoute of ["/api/auth/google", "/api/auth/login", "/api/auth/signup", "/api/auth/me"]) {
+    const preflight = await reqJson(env, "OPTIONS", authRoute, { origin: "https://coderboss1287.github.io" });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "https://coderboss1287.github.io");
+    assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, POST, PUT, DELETE, OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-headers"), "Content-Type, Authorization");
+
+    const noOriginPreflight = await reqJson(env, "OPTIONS", authRoute);
+    assert.equal(noOriginPreflight.headers.get("access-control-allow-origin"), "*");
+  }
+
+  const unauthorizedMe = await reqJson(env, "GET", "/api/auth/me", { origin: "http://127.0.0.1:5173" });
+  assert.equal(unauthorizedMe.status, 401);
+  assert.equal(unauthorizedMe.headers.get("access-control-allow-origin"), "http://127.0.0.1:5173");
+
   // Fails closed when neither access_token nor credential is supplied
   const missingTokens = await reqJson(env, "POST", "/api/auth/google", {
-    body: { role: "driver" }
+    body: { role: "driver" },
+    origin: "https://coderboss1287.github.io"
   });
   assert.equal(missingTokens.status, 400);
+  assert.equal(missingTokens.headers.get("access-control-allow-origin"), "https://coderboss1287.github.io");
 
   const origFetch = globalThis.fetch;
   try {
@@ -218,13 +236,30 @@ test("Worker Google OAuth (/api/auth/google) Access Token & ID Token Verificatio
     };
 
     const fallbackOk = await reqJson({ ...env, GOOGLE_CLIENT_ID: "" }, "POST", "/api/auth/google", {
-      body: { access_token: "fallback-oauth-access-token", role: "driver" }
+      body: { access_token: "fallback-oauth-access-token", role: "invalid-role" }
     });
     assert.equal(fallbackOk.status, 200);
     assert.ok(fallbackOk.data.token);
     assert.equal(fallbackOk.data.user.email, "redirect-driver@example.com");
     assert.equal(fallbackOk.data.user.full_name, "Redirect Driver");
     assert.equal(fallbackOk.data.user.role, "driver");
+
+    const storedDobRow = await env.DB.prepare("SELECT date_of_birth FROM users WHERE email = ?")
+      .bind("redirect-driver@example.com")
+      .first();
+    assert.equal(storedDobRow.date_of_birth, "2000-01-01");
+
+    // Repeated parallel calls with same email do not trigger UNIQUE constraint 500
+    const [r1, r2] = await Promise.all([
+      reqJson({ ...env, GOOGLE_CLIENT_ID: "" }, "POST", "/api/auth/google", {
+        body: { access_token: "fallback-oauth-access-token" }
+      }),
+      reqJson({ ...env, GOOGLE_CLIENT_ID: "" }, "POST", "/api/auth/google", {
+        body: { access_token: "fallback-oauth-access-token" }
+      })
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
 
     // 2. Access token rejected when both aud and azp mismatch expectedClientId
     globalThis.fetch = async () =>
@@ -267,7 +302,8 @@ test("Worker Google OAuth (/api/auth/google) Access Token & ID Token Verificatio
     const minorAccessRes = await reqJson(env, "POST", "/api/auth/google", {
       body: { access_token: "minor-token", role: "owner", date_of_birth: "2018-01-01" }
     });
-    assert.equal(minorAccessRes.status, 403);
+    assert.equal(minorAccessRes.status, 400);
+    assert.equal(minorAccessRes.data.error, "You must be at least 13 years old.");
 
     // 5. ID token credential flow: non-200 tokeninfo response rejected with 401
     globalThis.fetch = async () => new Response(JSON.stringify({ error_description: "Invalid Value" }), { status: 400 });
@@ -312,7 +348,8 @@ test("Worker Google OAuth (/api/auth/google) Access Token & ID Token Verificatio
     const underageGoogle = await reqJson(env, "POST", "/api/auth/google", {
       body: { credential: "valid-token", role: "owner", date_of_birth: "2018-01-01" }
     });
-    assert.equal(underageGoogle.status, 403);
+    assert.equal(underageGoogle.status, 400);
+    assert.equal(underageGoogle.data.error, "You must be at least 13 years old.");
     const notInserted = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind("young@example.com").first();
     assert.equal(notInserted, null);
 
@@ -359,6 +396,32 @@ test("Worker Google OAuth (/api/auth/google) Access Token & ID Token Verificatio
     });
     assert.equal(repeatGoogle.status, 200);
     assert.equal(repeatGoogle.data.user.role, "owner");
+
+    // 10. Strict NOT NULL date_of_birth column without DEFAULT succeeds cleanly when omitted
+    const strictEnv = createTestEnv();
+    strictEnv.GOOGLE_CLIENT_ID = env.GOOGLE_CLIENT_ID;
+    strictEnv.DB.sqlite.exec(`
+      DROP TABLE users;
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        full_name TEXT,
+        phone TEXT,
+        role TEXT DEFAULT 'driver',
+        date_of_birth TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    const strictInsertRes = await reqJson(strictEnv, "POST", "/api/auth/google", {
+      body: { credential: "strict-not-null-dob" }
+    });
+    assert.equal(strictInsertRes.status, 200);
+    const strictRow = await strictEnv.DB.prepare("SELECT date_of_birth, role FROM users WHERE email = ?")
+      .bind("google-host@example.com")
+      .first();
+    assert.equal(strictRow.date_of_birth, "2000-01-01");
+    assert.equal(strictRow.role, "driver");
   } finally {
     globalThis.fetch = origFetch;
   }
