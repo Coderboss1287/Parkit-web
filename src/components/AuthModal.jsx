@@ -112,7 +112,10 @@ export default function AuthModal({
       );
     } catch {}
 
-    const redirectUri = window.location.origin + window.location.pathname;
+    const redirectUri =
+      window.location.hostname === "localhost"
+        ? "http://localhost:5173/"
+        : "https://coderboss1287.github.io/Parkit-web/";
     const oauthUrl =
       `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(GOOGLE_CLIENT_ID)}` +
       `&redirect_uri=${encodeURIComponent(redirectUri)}` +
@@ -342,8 +345,8 @@ export default function AuthModal({
           )}
 
           {/* Modal Body */}
-          <div className="p-6 overflow-y-auto">
-            <div className="mb-5">
+          <div className="p-5 overflow-y-auto">
+            <div className="mb-3.5">
               <h2 className="text-xl font-semibold text-[#0F172A] tracking-tight">
                 {authMode === "forgot"
                   ? "Reset Password"
@@ -445,7 +448,7 @@ export default function AuthModal({
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.14 }}
                   onSubmit={handleSubmit}
-                  className="space-y-4"
+                  className="space-y-3"
                 >
                   {/* Account Type Toggle (Sign Up only) */}
                   {authMode === "signup" && (
@@ -705,7 +708,7 @@ export default function AuthModal({
                   {/* Continue with Google & Legal Policy Notice */}
                   {isPrimaryTabMode && (
                     <div className="pt-1">
-                      <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
+                      <div className="my-3 flex items-center gap-3 text-xs text-slate-400">
                         <div className="h-px flex-1 bg-slate-200" />
                         <span>or</span>
                         <div className="h-px flex-1 bg-slate-200" />
@@ -714,7 +717,7 @@ export default function AuthModal({
                       <button
                         type="button"
                         onClick={handleGoogleContinue}
-                        className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg shadow-sm hover:shadow text-sm font-medium text-[#0F172A] flex items-center justify-center gap-2.5 transition-all duration-150 cursor-pointer"
+                        className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-50 transition text-sm cursor-pointer"
                       >
                         <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                           <path
